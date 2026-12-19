@@ -10,7 +10,7 @@ Install nodejs and npm:
 
 On Linux, you must install dependencies for the node-canvas module to work: `sudo apt install libcairo2-dev libjpeg-dev libgif-dev libpango1.0-dev`
 
-Install modules required to run the server apps: run this command from the repository folder: `npm install`
+Install modules required to run the server apps: run this command from the repository folder: `npm ci`
 
 Finally, build the app: `npm run build`.
 
