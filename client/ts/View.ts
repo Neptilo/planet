@@ -21,7 +21,7 @@ let renderer: THREE.WebGLRenderer;
 let pivot: THREE.Object3D;
 let sun: THREE.DirectionalLight;
 let ambient: THREE.AmbientLight;
-let blockFaceBuffers: THREE.Face3[][][];
+let blockFaceBuffers: THREE.Uint16BufferAttribute[][];
 let nodeToMeshMap = new Map<string, THREE.Mesh>();
 
 class PlayerCamera extends THREE.PerspectiveCamera {
@@ -108,11 +108,11 @@ export const View = {
         for (let iBuf = 0; iBuf < 3; iBuf++) {
             // 0 means left, 1 none, 2 right
 
-            const bufs: THREE.Face3[][] = [];
+            const bufs: THREE.Uint16BufferAttribute[] = [];
             for (let jBuf = 0; jBuf < 3; jBuf++) {
                 // 0 means bottom, 1 none, 2 top
 
-                const buf: THREE.Face3[] = [];
+                const buf: number[] = [];
 
                 // if true, the square is split along the first diagonal: /
                 // if false, along the second diagonal: \
@@ -126,32 +126,32 @@ export const View = {
                         const decimateTop = jFace == segments - 1 && jBuf == 2;
                         if (even) {
                             if (!decimateRight)
-                                buf.push(new THREE.Face3(
+                                buf.push(
                                     (segments + 1) * iFace + jFace,
                                     (segments + 1) * (iFace + 1 + Number(decimateBottom)) + jFace,
-                                    (segments + 1) * (iFace + 1) + jFace + 1));
+                                    (segments + 1) * (iFace + 1) + jFace + 1);
                             if (!decimateTop)
-                                buf.push(new THREE.Face3(
+                                buf.push(
                                     (segments + 1) * iFace + jFace,
                                     (segments + 1) * (iFace + 1) + jFace + 1,
-                                    (segments + 1) * iFace + jFace + 1 + Number(decimateLeft)));
+                                    (segments + 1) * iFace + jFace + 1 + Number(decimateLeft));
                         } else {
                             if (!decimateBottom && !decimateLeft)
-                                buf.push(new THREE.Face3(
+                                buf.push(
                                     (segments + 1) * iFace + jFace,
                                     (segments + 1) * (iFace + 1) + jFace,
-                                    (segments + 1) * iFace + jFace + 1));
-                            buf.push(new THREE.Face3(
+                                    (segments + 1) * iFace + jFace + 1);
+                            buf.push(
                                 (segments + 1) * iFace + jFace + 1,
                                 (segments + 1) * (iFace + 1) + jFace,
                                 (segments + 1) * (iFace + 1 + Number(decimateTop))
-                                + jFace + 1 + Number(decimateRight)));
+                                + jFace + 1 + Number(decimateRight));
                         }
                         even = !even;
                     }
                     even = !even;
                 }
-                bufs.push(buf);
+                bufs.push(new THREE.Uint16BufferAttribute(buf, 1));
             }
             blockFaceBuffers.push(bufs);
         }
@@ -170,15 +170,14 @@ export const View = {
         planet: Planet,
         name: string
     ) {
-        const geometry = new THREE.Geometry();
+        const geometry = new THREE.BufferGeometry();
         const segments = blockSegments;
         const uExtent = sqrUvBounds[2] - sqrUvBounds[0];
         const vExtent = sqrUvBounds[3] - sqrUvBounds[1];
 
-        // jailbreak THREE.Geometry to store custom vertexUvs buffer
-        geometry['vertexUvs'] = [];
-
         // vertices and their texture UVs
+        const positions: number[] = [];
+        const uvs: number[] = [];
         const debug = false;
         for (let iVert = 0; iVert <= segments; iVert++) {
             let uSquare = sqrUvBounds[0] + uExtent * iVert / segments;
@@ -193,7 +192,7 @@ export const View = {
                 const fac = (planet.radius + altitude) / Math.sqrt(1 + u * u + v * v);
                 const coords = [fac * u, fac * v, fac];
                 const vtx = planet.getUnorientedCoordinates(coords, square);
-                geometry.vertices.push(new THREE.Vector3(vtx[0], vtx[1], vtx[2]));
+                positions.push(vtx[0], vtx[1], vtx[2]);
 
                 // UV
                 let uSquareTmp: number;
@@ -205,23 +204,18 @@ export const View = {
                 const uTex = (square[0] + uSquare) / 3;
                 const vTex = (square[1] + vSquare) / 2;
                 if (debug) uSquare = uSquareTmp;
-                geometry['vertexUvs'].push(new THREE.Vector2(uTex, vTex));
+                uvs.push(uTex, vTex);
             }
         }
 
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+
         // faces
-        const defaultFaceBuffer = blockFaceBuffers[1][1];
-        geometry.faces = new Array(defaultFaceBuffer.length);
-        for (let i in defaultFaceBuffer) {
-            geometry.faces[i] = defaultFaceBuffer[i].clone();
-            geometry.faces[i].color.setRGB(Math.random(), Math.random(), Math.random());
-        }
-        // face texture UVs
-        updateFaceVertexUvs(geometry);
+        geometry.setIndex(blockFaceBuffers[1][1]);
 
         // normals
-        computeVertexNormals(geometry);
-        updateFaceVertexNormals(geometry);
+        geometry.computeVertexNormals();
 
         const model = new THREE.Mesh(geometry, planet.material.clone());
         model.receiveShadow = true;
@@ -236,33 +230,26 @@ export const View = {
 
     updateBlockFaceBuffer(block: Node) {
         let mesh = nodeToMeshMap.get(block.name);
-        const geometry = mesh.geometry as THREE.Geometry;
+        const geometry = mesh.geometry as THREE.BufferGeometry;
 
-        // copy face buffer from the appropriate face buffer template
+        // use the appropriate face buffer template
         const fbi = block.faceBufferInd;
-        const faceBuffer = blockFaceBuffers[fbi[0]][fbi[1]];
-        geometry.faces = new Array(faceBuffer.length);
-        for (let i in faceBuffer)
-            geometry.faces[i] = faceBuffer[i].clone();
-        geometry.elementsNeedUpdate = true;
+        geometry.setIndex(blockFaceBuffers[fbi[0]][fbi[1]]);
 
-        // update buffers that depend on it
-        updateFaceVertexUvs(geometry);
-        updateFaceVertexNormals(geometry);
+        // normals depend on the triangles
+        geometry.computeVertexNormals();
     },
 
     addCharacter(width: number, height: number) {
         const geometry = new THREE.PlaneGeometry(width, height);
         const widthRatio = 254 / 256;
         const heightRatio = 640 / 1024;
-        const uvs: THREE.Vector2[] = [];
-        uvs.push(new THREE.Vector2(widthRatio, 0));
-        uvs.push(new THREE.Vector2(0, 0));
-        uvs.push(new THREE.Vector2(0, heightRatio));
-        uvs.push(new THREE.Vector2(widthRatio, heightRatio));
-        geometry.faceVertexUvs[0] = [];
-        geometry.faceVertexUvs[0].push([uvs[2], uvs[1], uvs[3]]);
-        geometry.faceVertexUvs[0].push([uvs[1], uvs[0], uvs[3]]);
+        geometry.setAttribute('uv', new THREE.Float32BufferAttribute([
+            0, heightRatio,
+            widthRatio, heightRatio,
+            0, 0,
+            widthRatio, 0
+        ], 2));
         const texture = new THREE.TextureLoader().load("img/man.png");
         const material = new THREE.MeshPhongMaterial({ map: texture });
         material.alphaTest = .9;
@@ -421,60 +408,6 @@ export const View = {
     }
 }
 
-// update geometry.faceVertexUvs[0] from the custom geometry.vertexUvs
-function updateFaceVertexUvs(geometry: THREE.Geometry) {
-    geometry.faceVertexUvs[0] = new Array(geometry.faces.length);
-    const uvs = geometry['vertexUvs'];
-    for (let iFace in geometry.faces) {
-        const face = geometry.faces[iFace];
-        const faceUvs = [
-            uvs[face.a],
-            uvs[face.b],
-            uvs[face.c]];
-        geometry.faceVertexUvs[0][iFace] = faceUvs;
-    }
-}
-
-// compute vertex normals by averaging geometry's face normals
-// and store them in a custom vertexNormals buffer
-function computeVertexNormals(geometry: THREE.Geometry) {
-    geometry['vertexNormals'] = new Array(geometry.vertices.length);
-    const vn = geometry['vertexNormals'];
-    for (let v in geometry.vertices) vn[v] = new THREE.Vector3();
-
-    // vertex normals weighted by triangle areas
-    // http://www.iquilezles.org/www/articles/normals/normals.htm
-    const cb = new THREE.Vector3(), ab = new THREE.Vector3();
-    for (let f in geometry.faces) {
-        const face = geometry.faces[f];
-        const vA = geometry.vertices[face.a];
-        const vB = geometry.vertices[face.b];
-        const vC = geometry.vertices[face.c];
-        cb.subVectors(vC, vB);
-        ab.subVectors(vA, vB);
-        cb.cross(ab);
-        vn[face.a].add(cb);
-        vn[face.b].add(cb);
-        vn[face.c].add(cb);
-    }
-
-    for (let v in geometry.vertices) vn[v].normalize();
-}
-
-// update the vertexNormals buffers stored in each face of geometry
-// from the custom geometry['vertexNormals']
-function updateFaceVertexNormals(geometry: THREE.Geometry) {
-    const vn = geometry['vertexNormals'];
-    for (let f in geometry.faces) {
-        const face = geometry.faces[f];
-        const fvn = face['vertexNormals'];
-        fvn[0] = vn[face.a];
-        fvn[1] = vn[face.b];
-        fvn[2] = vn[face.c];
-    }
-    geometry.normalsNeedUpdate = true;
-}
-
 function onBalloonImgLoad() {
     const that = this as HTMLImageElement & { customData?: BalloonImgData };
     const data = that.customData;
@@ -527,8 +460,8 @@ function onBalloonImgLoad() {
         uMax, vMin, uMax, 1, uMin, 1,
         uMin, 1, uMin, vMin, uMax, vMin
     ]);
-    geometry.addAttribute('position', new THREE.BufferAttribute(vertices, 3));
-    geometry.addAttribute('uv', new THREE.BufferAttribute(textureCoordinates, 2));
+    geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(textureCoordinates, 2));
 
     // build material
     const material = new THREE.MeshBasicMaterial({

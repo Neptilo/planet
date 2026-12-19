@@ -75,8 +75,8 @@ export const DebugView = {
             const neighbor = neighbors[iNei];
             const neighborMesh = nodeToMeshMap.get(neighbor.name);
             const posDiff = neighborMesh.position.clone().sub(nodeMesh.position);
-            const geometry = new THREE.Geometry();
-            geometry.vertices.push(new THREE.Vector3(), posDiff.multiplyScalar(.5));
+            const geometry = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(), posDiff.multiplyScalar(.5)]);
             const material = new THREE.LineBasicMaterial({ color: 0xFF0000 });
             const line = new THREE.Line(geometry, material);
             line.name = 'n' + neighbor.name; // to find it later
@@ -103,8 +103,8 @@ export const DebugView = {
             return;
         }
         const posDiff = nodeToMeshMap.get(child.name).position.clone().sub(nodeMesh.position);
-        const geometry = new THREE.Geometry();
-        geometry.vertices.push(new THREE.Vector3(), posDiff);
+        const geometry = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(), posDiff]);
         const material = new THREE.LineBasicMaterial({ color: 0x00FF00 });
         const line = new THREE.Line(geometry, material);
         line.name = 'c' + child.name; // to find it later
