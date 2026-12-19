@@ -138,6 +138,21 @@ export class TerrainVisitor {
                     // show parent block
                     View.addBlock(node);
                     node.name = path;
+                } else {
+                    // the children can't be merged until a finer neighbor has
+                    // unrefined first; visit them so that happens bottom-up
+                    for (const key in node.subBlocks) {
+                        if (!node.subBlocks[Number(key)])
+                            continue;
+                        const i = Number(key);
+                        this.visitBlockNode(
+                            node.subBlocks[i],
+                            depth + 1,
+                            path + String(i),
+                            blockInd,
+                            square,
+                            Geom.getBoundsQuarter(sqrUvBounds, i));
+                    }
                 }
 
             } else if (node.subBlocks.length == 4) {

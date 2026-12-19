@@ -17,6 +17,22 @@ type SceneSnapshot = {
   player: PlayerSnapshot | null;
 };
 
+type JumpSample = {
+  maxAirHeight: number;
+};
+
+type BlockNode = {
+  subBlocks: { [index: number]: BlockNode | undefined };
+  name: string;
+};
+
+type ClientPlanet = {
+  blocksPerSide: number;
+  blocks: { [id: number]: BlockNode };
+  terrainVisitor: { loadDist: number; unloadOffset: number; depthMax: number };
+  uvToBoundsDistance(uv: number[], square0: number[], bounds: number[], square: number[]): number;
+};
+
 type ClientScene = {
   player: {
     sphericalPosition: { theta: number; phi: number };
@@ -27,7 +43,7 @@ type ClientScene = {
     balloonModel: unknown;
   } | null;
   objects: Record<string, unknown> | null;
-  planet: { blocks: Record<string, unknown> } | null;
+  planet: ClientPlanet | null;
 };
 
 const pageErrors = new WeakMap<Page, string[]>();
@@ -64,6 +80,64 @@ async function openGame(page: Page) {
     return scene.ready && scene.blocks > 0;
   }, { timeout: 15_000 }).toBe(true);
   return page;
+}
+
+// Number of terrain block nodes that stay refined (have children) even though
+// they lie further from the player than their unload distance.
+async function countFarRefinedNodes(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const sceneUrl: string = '/js/scene/Scene.js';
+    const gameUrl: string = '/js/Game.js';
+    const geomUrl: string = '/js/Geom.js';
+    const { Scene } = await import(sceneUrl) as { Scene: ClientScene };
+    const { Game } = await import(gameUrl) as {
+      Game: {
+        getSquareUvFromSphericalPosition(theta: number, phi: number, planet: ClientPlanet):
+          { uv: number[]; square: number[] };
+      };
+    };
+    const { Geom } = await import(geomUrl) as {
+      Geom: { getBoundsQuarter(bounds: number[], quarterInd: number): number[]; };
+    };
+    const planet = Scene.planet!;
+    const player = Scene.player!;
+    const visitor = planet.terrainVisitor;
+    const bps = planet.blocksPerSide;
+    const squareUv = Game.getSquareUvFromSphericalPosition(
+      player.sphericalPosition.theta, player.sphericalPosition.phi, planet);
+
+    const blockBounds = (id: number) => {
+      const j = id % bps;
+      let rest = (id - j) / bps;
+      const i = rest % bps;
+      rest = (rest - i) / bps;
+      const jSquare = rest % 2;
+      const iSquare = (rest - jSquare) / 2;
+      return {
+        bounds: [i / bps, j / bps, (i + 1) / bps, (j + 1) / bps],
+        square: [iSquare, jSquare],
+      };
+    };
+
+    let farRefined = 0;
+    const visit = (node: BlockNode, depth: number, square: number[], bounds: number[]) => {
+      const d = planet.uvToBoundsDistance(squareUv.uv, squareUv.square, bounds, square);
+      const unloadDist = visitor.loadDist * (1 - depth / (1 + visitor.depthMax))
+        + visitor.unloadOffset;
+      const childKeys = Object.keys(node.subBlocks);
+      if (d > unloadDist && childKeys.length > 0)
+        farRefined++;
+      for (const key of childKeys)
+        visit(node.subBlocks[Number(key)]!, depth + 1, square, Geom.getBoundsQuarter(bounds, Number(key)));
+    };
+
+    for (const key in planet.blocks) {
+      const id = Number(key);
+      const { bounds, square } = blockBounds(id);
+      visit(planet.blocks[id], 0, square, bounds);
+    }
+    return farRefined;
+  });
 }
 
 // angle between two positions on the planet sphere
@@ -107,13 +181,28 @@ test('player turns while ArrowLeft is held', async ({ page }) => {
 
 test('player jumps with Space and lands back on the ground', async ({ page }) => {
   await openGame(page);
+  // A jump lasts about 400 ms, short enough for a round-trip poll to miss it,
+  // so record the peak every frame in the page instead.
+  await page.evaluate(async () => {
+    const sceneUrl: string = '/js/scene/Scene.js';
+    const { Scene } = await import(sceneUrl) as { Scene: ClientScene };
+    const sample: JumpSample = { maxAirHeight: 0 };
+    (window as unknown as { jumpSample: JumpSample }).jumpSample = sample;
+    const record = () => {
+      const p = Scene.player;
+      if (p)
+        sample.maxAirHeight = Math.max(sample.maxAirHeight, p.altitude - p.groundAltitude);
+      requestAnimationFrame(record);
+    };
+    requestAnimationFrame(record);
+  });
   await page.keyboard.down(' ');
   await page.waitForTimeout(60);
   await page.keyboard.up(' ');
-  await expect.poll(async () => {
-    const p = (await readScene(page)).player!;
-    return p.altitude - p.groundAltitude;
-  }).toBeGreaterThan(0.1);
+  await expect.poll(async () =>
+    (await page.evaluate(() =>
+      (window as unknown as { jumpSample: JumpSample }).jumpSample.maxAirHeight))
+  ).toBeGreaterThan(0.1);
   await expect.poll(async () => {
     const p = (await readScene(page)).player!;
     return p.altitude - p.groundAltitude;
@@ -151,4 +240,43 @@ test('a second player joining and leaving is reflected on the first player scree
   await second.close();
   await expect.poll(async () => (await readScene(page)).characters).toBe(1);
   expect(pageErrors.get(second)).toEqual([]);
+});
+
+test('terrain blocks far from the player are not left refined', async ({ page }) => {
+  // ignore server position updates so the browser-side moves below stick
+  await page.addInitScript(() => {
+    const NativeWebSocket = window.WebSocket;
+    window.WebSocket = function (url: string | URL, protocols?: string | string[]) {
+      const ws = new NativeWebSocket(url, protocols);
+      Object.defineProperty(ws, 'onmessage', {
+        set(fn: ((ev: MessageEvent) => void) | null) {
+          ws.addEventListener('message', ev => {
+            if (fn && !String(ev.data).includes('"updateState"'))
+              fn(ev);
+          });
+        },
+        get() { return null; },
+      });
+      return ws;
+    } as unknown as typeof WebSocket;
+    window.WebSocket.prototype = NativeWebSocket.prototype;
+  });
+  await openGame(page);
+  const positions = [
+    { theta: 0.8, phi: 1.0 },
+    { theta: 1.0, phi: 1.5 },
+    { theta: 1.2, phi: 2.0 },
+    { theta: 1.4, phi: 2.5 },
+    { theta: 1.6, phi: 3.0 },
+    { theta: 1.8, phi: 3.5 },
+  ];
+  for (const position of positions) {
+    await page.evaluate(async ({ theta, phi }) => {
+      const sceneUrl: string = '/js/scene/Scene.js';
+      const { Scene } = await import(sceneUrl) as { Scene: ClientScene };
+      Scene.player!.sphericalPosition.theta = theta;
+      Scene.player!.sphericalPosition.phi = phi;
+    }, position);
+    await expect.poll(() => countFarRefinedNodes(page), { timeout: 15_000 }).toBe(0);
+  }
 });
