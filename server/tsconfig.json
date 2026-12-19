@@ -8,7 +8,6 @@
             "ES2021",
             "DOM"
         ],
-        "esModuleInterop": true,
         "moduleResolution": "nodenext",
         "strict": true
     }
