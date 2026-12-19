@@ -6,7 +6,7 @@ const wsUri = 'ws://' + window.location.hostname + ':8020';
 let ws: WebSocket;
 
 export const Network = {
-    characters: null as CharacterData[],
+    characters: null as { [characterId: string]: CharacterData } | null,
     clientId: -1,
 
     init() {

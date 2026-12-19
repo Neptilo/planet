@@ -1,6 +1,6 @@
 import { SphericalPosition } from '../Geom.js';
 import { View } from '../View.js';
-import { CharacterData } from './Scene.js';
+import { CharacterData, CharacterActions } from './Scene.js';
 
 export class Character {
     // characteristics
@@ -19,12 +19,12 @@ export class Character {
     altitude: number;
     groundAltitude: number;
     velocity = [0, 0];
-    currentActions = {};
+    currentActions: CharacterActions = {};
     balloonText = '';
 
     // view
     model: THREE.Mesh;
-    balloonModel: THREE.Mesh;
+    balloonModel: THREE.Mesh | null = null;
 
     constructor(data: CharacterData) {
         this.bearing = data.bearing;
@@ -35,11 +35,11 @@ export class Character {
         this.model = View.addCharacter(this.size.width, this.size.height);
     }
 
-    updateBalloon(text: string) {
+    updateBalloon(text: string | boolean) {
         if (text != this.balloonText) {
-            this.balloonText = text;
+            this.balloonText = String(text);
             if (text) {
-                View.makeBalloon(text, this);
+                View.makeBalloon(String(text), this);
             } else {
                 if (this.balloonModel)
                     this.model.remove(this.balloonModel);

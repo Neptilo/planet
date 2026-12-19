@@ -2,11 +2,12 @@ import express from 'express';
 import path from 'path';
 import enableWs from 'express-ws';
 import { fileURLToPath } from 'url';
+import type { WebSocket } from 'ws';
 
 let wsApp: enableWs.Application;
 export const Server = {
     clientNumber: 0,
-    activeConnections: [] as any[],
+    activeConnections: {} as { [clientId: number]: WebSocket },
 
     init() {
         let httpApp = express();
@@ -21,7 +22,7 @@ export const Server = {
             res.sendFile(path.join(staticPath, 'index.html'));
         });
 
-        httpApp.use(function (err, _req, _res, _next) {
+        httpApp.use(function (err: Error, _req: express.Request, _res: express.Response, _next: express.NextFunction) {
             console.error(err);
         });
 

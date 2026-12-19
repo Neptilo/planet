@@ -1,5 +1,5 @@
 import { SphericalPosition } from './Geom.js';
-import { Scene } from './scene/Scene.js';
+import { Scene, BlockData } from './scene/Scene.js';
 import { Planet } from "./scene/Planet.js";
 import { Character } from "./scene/Character.js";
 import { View } from './View.js';
@@ -8,7 +8,7 @@ let slopeThreshold = 1;
 let lastTime = 0;
 
 export const Game = {
-    taskList: [] as { handler: Function, data: {} }[],
+    taskList: [] as { handler: (data: BlockData) => void, data: BlockData }[],
 
     init() {
         tick();
@@ -61,7 +61,7 @@ export const Game = {
 function tick() {
     requestAnimationFrame(tick);
     const timeNow = new Date().getTime();
-    if (lastTime != 0) {
+    if (lastTime != 0 && Scene.planet && Scene.player) {
         const deltaTime = timeNow - lastTime;
         moveObjects(deltaTime, Scene.planet);
         // update the terrain
@@ -78,11 +78,11 @@ function tick() {
     // run scheduled tasks
     if (Game.taskList.length) {
         // even if we don't have time, do at least one task
-        const task = Game.taskList.shift();
+        const task = Game.taskList.shift()!;
         task.handler(task.data);
     }
     while (Game.taskList.length && new Date().getTime() - lastTime < 15) {
-        const task = Game.taskList.shift();
+        const task = Game.taskList.shift()!;
         task.handler(task.data);
     }
 }
@@ -124,7 +124,7 @@ function getBlockIndFromSphericalPosition(theta: number, phi: number, planet: Pl
 }
 
 function moveObjects(deltaTime: number, planet: Planet) {
-    const characters = Scene.objects;
+    const characters = Scene.objects!;
     for (let i in characters)
         moveObject(characters[i], deltaTime, planet);
 }
@@ -137,7 +137,7 @@ function updateTerrain(player: Character, planet: Planet) {
 }
 
 function applyGravity(deltaTime: number, planet: Planet) {
-    const objects = Scene.objects;
+    const objects = Scene.objects!;
     for (let i in objects)
         objects[i].velocity[1] -= deltaTime * planet.gravity;
 }
@@ -187,7 +187,7 @@ function moveObject(object: Character, deltaTime: number, planet: Planet) {
         } else
             object.velocity[0] = 0;
     }
-    let newAltitude = Math.max(object.altitude + vd, object.groundAltitude);
+    const newAltitude = Math.max(object.altitude + vd, object.groundAltitude);
     object.velocity[1] = (newAltitude - object.altitude) / deltaTime;
     object.altitude = newAltitude;
 }

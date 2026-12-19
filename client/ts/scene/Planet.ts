@@ -4,7 +4,7 @@ import { Game } from '../Game.js';
 import { Geom } from '../Geom.js';
 import * as THREE from "three";
 
-type Table = { width?: number; height?: number; data?: number[]; };
+type Table = { width: number; height: number; data: number[]; };
 
 export class Planet {
     radius = 100;
@@ -47,7 +47,7 @@ export class Planet {
     blocks: { [id: number]: Node; } = {};
     terrainVisitor: TerrainVisitor = new TerrainVisitor(this);
     material: THREE.MeshBasicMaterial;
-    altitudeMap: Table = {};
+    altitudeMap: Table = { width: 0, height: 0, data: [] };
 
     constructor() {
         // altitude
@@ -85,9 +85,8 @@ export class Planet {
         const blockInd = Game.getBlockIndFromUv(uv, this);
 
         // unload far away blocks
-        let id: number;
-        // @ts-ignore I know my key is a number
-        for (id in this.blocks) {
+        for (const key in this.blocks) {
+            const id = Number(key);
             const j = id % this.blocksPerSide;
             let tmp = (id - j) / this.blocksPerSide;
             const i = tmp % this.blocksPerSide;
@@ -107,7 +106,7 @@ export class Planet {
                     continue;
                 const ind = indSquare[0];
                 const sqr = indSquare[1];
-                id = this.getBlockIdFromInd(ind, sqr);
+                const id = this.getBlockIdFromInd(ind, sqr);
                 if (this.blocks[id] != undefined)
                     continue; // block already exists
 
@@ -123,8 +122,8 @@ export class Planet {
         // visit all existing blocks and refine every leaf down to the required depth
         this.terrainVisitor.square = square;
         this.terrainVisitor.uv = uv;
-        // @ts-ignore I know my key is a number
-        for (id in this.blocks) {
+        for (const key in this.blocks) {
+            const id = Number(key);
             const node = this.blocks[id];
             const j = id % this.blocksPerSide;
             let tmp = (id - j) / this.blocksPerSide;
@@ -147,7 +146,7 @@ export class Planet {
     }
 
     createBlockLater(
-        parentNode: Node, id: number, square: number[], sqrUvBounds: number[], name: string) {
+        parentNode: Node | null, id: number, square: number[], sqrUvBounds: number[], name: string) {
         Game.taskList.push({
             handler: Scene.createBlock,
             data: {

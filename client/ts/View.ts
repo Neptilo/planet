@@ -5,11 +5,11 @@ import { Character } from './scene/Character.js';
 import { Planet } from './scene/Planet.js';
 
 type BalloonImgData = {
-    canvas?: HTMLCanvasElement;
-    usedTextureWidth?: number;
-    usedTextureHeight?: number;
-    margin?: number;
-    character?: Character;
+    canvas: HTMLCanvasElement;
+    usedTextureWidth: number;
+    usedTextureHeight: number;
+    margin: number;
+    character: Character;
 }
 
 const resolution = 1;
@@ -56,6 +56,10 @@ class PlayerCamera extends THREE.PerspectiveCamera {
 export const View = {
     camera: null as PlayerCamera | null,
     canvas: null as HTMLCanvasElement | null,
+    addChild: undefined as ((node: Node | null, child: Node | null) => void) | undefined,
+    removeChild: undefined as ((node: Node | null, child: Node | null) => void) | undefined,
+    addNeighbors: undefined as ((node: Node, neighbors: Node[]) => void) | undefined,
+    removeNeighbors: undefined as ((node: Node, neighbors: Node[]) => void) | undefined,
     init(container?: HTMLElement) {
         if (!container)
             container = document.body;
@@ -195,7 +199,7 @@ export const View = {
                 positions.push(vtx[0], vtx[1], vtx[2]);
 
                 // UV
-                let uSquareTmp: number;
+                let uSquareTmp = 0;
                 if (debug) {
                     uSquareTmp = uSquare;
                     uSquare = iVert / segments;
@@ -225,11 +229,20 @@ export const View = {
     },
 
     addBlock(block: Node) {
-        scene.add(nodeToMeshMap.get(block.name));
+        const mesh = nodeToMeshMap.get(block.name);
+        if (!mesh) {
+            console.error('Block mesh was not found');
+            return;
+        }
+        scene.add(mesh);
     },
 
     updateBlockFaceBuffer(block: Node) {
-        let mesh = nodeToMeshMap.get(block.name);
+        const mesh = nodeToMeshMap.get(block.name);
+        if (!mesh) {
+            console.error('Block mesh was not found');
+            return;
+        }
         const geometry = mesh.geometry as THREE.BufferGeometry;
 
         // use the appropriate face buffer template
@@ -274,10 +287,6 @@ export const View = {
         const textureWidth = 1024; // texture dimensions must be powers of two
         const textureHeight = 512;
 
-        // image where we will render the text
-        const img: HTMLImageElement & { customData?: BalloonImgData } = new Image();
-        img.customData = {};
-
         // prepare HTML paragraph with multiline text
         const paragraph = document.createElement('p');
         paragraph.style.width = String(textureWidth - 2 * margin) + 'px';
@@ -295,24 +304,32 @@ export const View = {
         document.body.appendChild(paragraph);
 
         // in general, the used width and height are less than the total texture size
-        img.customData.usedTextureHeight =
+        const usedTextureHeight =
             Math.min(textureHeight, span.offsetHeight + 2 * margin);
-        img.customData.usedTextureWidth =
+        const usedTextureWidth =
             Math.min(
                 textureWidth,
                 Math.max(
                     span.offsetWidth + 2 * margin,
-                    img.customData.usedTextureHeight * defAspectRatio));
-        img.customData.margin = margin;
+                    usedTextureHeight * defAspectRatio));
 
         // we're done using span's dimensions
         document.body.removeChild(paragraph);
 
         // draw the HTML paragraph on a canvas
-        img.customData.canvas = document.createElement('canvas');
-        img.customData.canvas.width = textureWidth;
-        img.customData.canvas.height = textureHeight;
-        img.customData.character = character;
+        const canvas = document.createElement('canvas');
+        canvas.width = textureWidth;
+        canvas.height = textureHeight;
+
+        const img: HTMLImageElement & { customData: BalloonImgData } = Object.assign(new Image(), {
+            customData: {
+                canvas,
+                usedTextureWidth,
+                usedTextureHeight,
+                margin,
+                character
+            }
+        });
 
         const data =
             '<svg xmlns="http://www.w3.org/2000/svg" ' +
@@ -323,12 +340,14 @@ export const View = {
             '</foreignObject>' +
             '</svg>';
 
-        img.onload = onBalloonImgLoad;
+        img.onload = () => onBalloonImgLoad(img.customData, img);
         img.src = "data:image/svg+xml," + encodeURIComponent(data);
     },
 
     hide(node: Node) {
-        View.removeModel(nodeToMeshMap.get(node.name));
+        const mesh = nodeToMeshMap.get(node.name);
+        if (mesh)
+            View.removeModel(mesh);
     },
 
     remove(node: Node) {
@@ -341,12 +360,13 @@ export const View = {
     },
 
     isShown(node: Node) {
-        return nodeToMeshMap.get(node.name).parent === scene;
+        return nodeToMeshMap.get(node.name)?.parent === scene;
     },
 
     update() {
-        for (let i in Scene.objects) {
-            const character = Scene.objects[i];
+        const player = Scene.player!;
+        for (let i in Scene.objects!) {
+            const character = Scene.objects![i];
 
             // +.5 for each coordinate because of the way of constructing the planet
             // should be removed afterwards
@@ -370,12 +390,12 @@ export const View = {
             character.updateBalloon(character.currentActions['talk']);
             if (character.balloonModel) {
                 character.balloonModel.rotation.y =
-                    Scene.player.model.rotation.y - character.model.rotation.y;
+                    player.model.rotation.y - character.model.rotation.y;
                 character.balloonModel.rotation.x = pivot.rotation.x;
 
                 // calculate distance between character and player
                 const charDist =
-                    character.model.position.distanceTo(Scene.player.model.position);
+                    character.model.position.distanceTo(player.model.position);
 
                 // distance value for which the maximum alpha is reached
                 const dDef = PlayerCamera.defaultDistance;
@@ -393,9 +413,9 @@ export const View = {
             }
         }
 
-        sun.position.x = Scene.player.model.position.x + 4;
-        sun.position.y = Scene.player.model.position.y;
-        sun.position.z = Scene.player.model.position.z;
+        sun.position.x = player.model.position.x + 4;
+        sun.position.y = player.model.position.y;
+        sun.position.z = player.model.position.z;
 
         View.camera!.applyActions();
         View.camera!.position.z = View.camera!.distance;
@@ -408,10 +428,8 @@ export const View = {
     }
 }
 
-function onBalloonImgLoad() {
-    const that = this as HTMLImageElement & { customData?: BalloonImgData };
-    const data = that.customData;
-    const ctx = data.canvas.getContext('2d');
+function onBalloonImgLoad(data: BalloonImgData, that: HTMLImageElement) {
+    const ctx = data.canvas.getContext('2d')!;
     const textureWidth = data.canvas.width;
     const textureHeight = data.canvas.height;
 

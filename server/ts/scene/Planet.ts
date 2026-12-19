@@ -2,12 +2,14 @@ import Canvas from 'canvas'
 import fs from 'fs'
 import { dirname } from 'path';
 
+export type AltitudeMap = { width: number; height: number; data: number[]; };
+
 export class Planet {
     radius = 100;
     minAltitude = -2.5;
     maxAltitude = 2.5;
     gravity = .0001;
-    altitudeMap: { width?: number; height?: number; data?: number[]; };
+    altitudeMap: AltitudeMap = { width: 0, height: 0, data: [] };
 
     constructor() {
         // altitude
@@ -26,7 +28,6 @@ export class Planet {
         const canvas = Canvas.createCanvas(img.width, img.height);
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0);
-        this.altitudeMap = {};
         this.altitudeMap.width = img.width;
         this.altitudeMap.height = img.height;
 

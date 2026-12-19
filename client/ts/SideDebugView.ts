@@ -38,25 +38,25 @@ View.updateBlockFaceBuffer = (block) => {
     UserView.updateBlockFaceBuffer(block);
 }
 
-View['addNeighbors'] = (node: Node, neighbors: Node[]) => {
+View.addNeighbors = (node: Node, neighbors: Node[]) => {
     const debugNeighbors: Node[] = [];
     for (let iNei = 0; iNei < neighbors.length; ++iNei)
         debugNeighbors.push(neighbors[iNei]);
     DebugView.addNeighbors(node, debugNeighbors);
 }
 
-View['removeNeighbors'] = (node: Node, neighbors: Node[]) => {
+View.removeNeighbors = (node: Node, neighbors: Node[]) => {
     const debugNeighbors: Node[] = [];
     for (let iNei = 0; iNei < neighbors.length; ++iNei)
         debugNeighbors.push(neighbors[iNei]);
     DebugView.removeNeighbors(node, debugNeighbors);
 }
 
-View['addChild'] = (node: Node, child: Node) => {
+View.addChild = (node: Node | null, child: Node | null) => {
     DebugView.addChild(node, child);
 }
 
-View['removeChild'] = (node: Node, child: Node) => {
+View.removeChild = (node: Node | null, child: Node | null) => {
     DebugView.removeChild(node, child);
 }
 

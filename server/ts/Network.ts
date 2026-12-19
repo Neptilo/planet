@@ -1,13 +1,13 @@
 import { Server } from './Server.js';
 import { Game } from './Game.js';
 import { Scene } from './scene/Scene.js';
-import { Character, CharacterData } from './scene/Character.js';
+import { Character, CharacterData, CharacterActions } from './scene/Character.js';
 import type { WebSocket } from 'ws';
 
 export type CharacterState = CharacterData & {
     groundAltitude: number;
     velocity: number[];
-    currentActions: object;
+    currentActions: CharacterActions;
 };
 
 export const Network = {
@@ -22,13 +22,15 @@ export const Network = {
         const m = JSON.parse(message);
 
         // find client id
-        let clientId: string;
+        let clientId: string | undefined;
         for (let i in Server.activeConnections) {
             if (Server.activeConnections[i] == ws) {
                 clientId = i;
                 break;
             }
         }
+        if (clientId === undefined)
+            return;
 
         switch (m.action) {
             case 'setAction':
@@ -46,7 +48,7 @@ function onConnection(ws: WebSocket) {
     // generate new character data
     const theta = Math.PI / 2;//Math.PI*Math.random();
     const phi = Math.PI / 2;//2*Math.PI*Math.random();
-    const altitude = Game.getAltitudeFromSphericalPosition(theta, phi, Scene.planet);
+    const altitude = Game.getAltitudeFromSphericalPosition(theta, phi, Scene.planet!);
     const characterData = {
         'sphericalPosition': {
             'theta': theta,
@@ -96,13 +98,15 @@ function onConnection(ws: WebSocket) {
     ws.on('close', (code: number) => {
 
         // find client id
-        let clientId: string;
+        let clientId: number | undefined;
         for (let i in Server.activeConnections) {
             if (Server.activeConnections[i] == ws) {
-                clientId = i;
+                clientId = Number(i);
                 break;
             }
         }
+        if (clientId === undefined)
+            return;
         console.info('Disconnected client #%s', clientId);
         delete Scene.characters[clientId];
 
@@ -125,7 +129,7 @@ function tick() {
 }
 
 function updateState() {
-    const characterStates = {};
+    const characterStates: { [clientId: string]: CharacterState } = {};
     for (let i in Scene.characters) {
         const character = Scene.characters[i];
         const state: CharacterState = {

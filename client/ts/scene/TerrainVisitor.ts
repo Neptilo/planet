@@ -20,8 +20,8 @@ export class TerrainVisitor {
 
     depthMax = 4;
 
-    uv = null; // UV coordinates of the player on the square
-    square = null; // square where the player is located
+    uv: number[] | null = null; // UV coordinates of the player on the square
+    square: number[] | null = null; // square where the player is located
 
     constructor(planet: Planet) {
         this.planet = planet;
@@ -66,14 +66,11 @@ export class TerrainVisitor {
                 // node is too far - delete its children if possible
                 let anyNodeInScene = false;
                 let mayUnrefine = true;
-                let i: number;
-                // @ts-ignore I know the keys are only numbers
-                for (i in node.subBlocks) {
-                    const subBlock = node.subBlocks[i];
+                for (const key in node.subBlocks) {
+                    const subBlock = node.subBlocks[Number(key)];
                     anyNodeInScene ||= View.isShown(subBlock);
                     let iNei: number;
-                    // @ts-ignore I know the keys are numbers
-                    for (iNei in subBlock.neighbors) {
+                    for (iNei = 0; iNei < 4; iNei++) {
                         if (subBlock.neighbors[iNei].length == 2) {
                             mayUnrefine = false;
                             break;
@@ -87,11 +84,10 @@ export class TerrainVisitor {
                     // and connect the obtained neighbors
 
                     // first reset parent node neighbors
-                    let i: number;
-                    for (i = 0; i < 4; i++) Scene.setNeighbors(node, i, []);
+                    for (let i = 0; i < 4; i++) Scene.setNeighbors(node, i, []);
 
-                    // @ts-ignore I know the keys are only numbers
-                    for (i in node.subBlocks) {
+                    for (const key in node.subBlocks) {
+                        const i = Number(key);
                         const x = i % 2;
                         const y = (i - x) / 2;
                         const childXNeighbors = node.subBlocks[i].neighbors[x];
@@ -134,9 +130,8 @@ export class TerrainVisitor {
                     }
 
                     // delete children
-                    // @ts-ignore I know the keys are numbers
-                    for (i in node.subBlocks)
-                        this.deleteBlockNode(node, i, path + String(i));
+                    for (const key in node.subBlocks)
+                        this.deleteBlockNode(node, Number(key), path + String(key));
 
                     node.subBlocks = [];
 

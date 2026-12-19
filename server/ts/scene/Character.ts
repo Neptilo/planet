@@ -2,6 +2,9 @@ export type SphericalPosition = { theta: number; phi: number; rho: number; };
 
 export type CharacterData = { sphericalPosition: SphericalPosition; altitude: number; bearing: number; }
 
+// movement actions hold a boolean, 'talk' holds the message text (or a boolean when the text box opens/closes)
+export type CharacterActions = { [action: string]: boolean | string; }
+
 export class Character {
     // characteristics
     speed = .007;
@@ -19,7 +22,7 @@ export class Character {
     altitude: number;
     groundAltitude: number;
     velocity = [0, 0];
-    currentActions = {};
+    currentActions: CharacterActions = {};
 
     constructor(data: CharacterData) {
         // state

@@ -49,7 +49,7 @@ export const Game = {
 function tick() {
     setTimeout(tick, 15);
     const timeNow = new Date().getTime();
-    if (lastTime != 0) {
+    if (lastTime != 0 && Scene.planet) {
         const deltaTime = timeNow - lastTime;
         moveObjects(deltaTime, Scene.planet);
         applyGravity(deltaTime, Scene.planet);

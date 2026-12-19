@@ -11,6 +11,9 @@ export type CharacterData = {
     altitude: number;
 };
 
+// movement actions hold a boolean, 'talk' holds the message text (or a boolean when the text box opens/closes)
+export type CharacterActions = { [action: string]: boolean | string; };
+
 export type Node = {
     subBlocks: Node[];
     faceBufferInd: number[];
@@ -18,8 +21,8 @@ export type Node = {
     neighbors: { [x: number]: Node[]; };
 }
 
-type BlockData = {
-    parentNode: Node;
+export type BlockData = {
+    parentNode: Node | null;
     planet: Planet;
     id: number;
     square: number[];
@@ -29,50 +32,51 @@ type BlockData = {
 
 export const Scene = {
     planet: null as Planet | null,
-    objects: null as Character[],
-    player: null as Character,
+    objects: null as { [characterId: string]: Character } | null,
+    player: null as Character | null,
 
     init() {
         Scene.planet = new Planet; // will in turn call makeWorld asynchronously
     },
 
     createCharacter(characterId: string, characterData: CharacterData) {
-        Scene.objects[characterId] = new Character(characterData);
+        Scene.objects![characterId] = new Character(characterData);
     },
 
-    removeCharacter(characterId: number) {
-        const character = Scene.objects[characterId];
+    removeCharacter(characterId: string) {
+        const character = Scene.objects![characterId];
         View.removeModel(character.model);
-        delete Scene.objects[characterId];
+        delete Scene.objects![characterId];
     },
 
     makeWorld() {
-        Scene.objects = [];
+        Scene.objects = {};
         for (let i in Network.characters)
             Scene.createCharacter(i, Network.characters[i]);
         Network.characters = null; // We won't need it anymore.
 
-        Scene.player = Scene.objects[Network.clientId];
+        Scene.player = Scene.objects[String(Network.clientId)];
+        const player = Scene.player!;
 
         // calling getSquareUvFromSphericalPosition because the square uvs have not been
         // computed client-side
-        const sphericalPosition = Scene.player.sphericalPosition;
+        const sphericalPosition = player.sphericalPosition;
         const squareUv = Game.getSquareUvFromSphericalPosition(
-            sphericalPosition.theta, sphericalPosition.phi, Scene.planet);
+            sphericalPosition.theta, sphericalPosition.phi, Scene.planet!);
         Scene.planet!.updateTerrain(squareUv.uv, squareUv.square);
         if (View.onPlayerSetup)
-            View.onPlayerSetup(Scene.player);
+            View.onPlayerSetup(player);
         Game.init();
     },
 
-    setChild(node: Node, ind: string | number, child: Node) {
-        const blockList = node ? node.subBlocks : this.planet.blocks;
-        if (View['removeChild'])
-            View['removeChild'](node, blockList[ind]);
+    setChild(node: Node | null, ind: number, child: Node | null) {
+        const blockList = node ? node.subBlocks : Scene.planet!.blocks;
+        if (View.removeChild)
+            View.removeChild(node, blockList[ind]);
         if (child) blockList[ind] = child;
         else delete blockList[ind];
-        if (View['addChild'])
-            View['addChild'](node, child);
+        if (View.addChild)
+            View.addChild(node, child);
     },
 
     createBlock(data: BlockData) {
@@ -88,7 +92,7 @@ export const Scene = {
             return;
 
         // create block
-        const child = {
+        const child: Node = {
             subBlocks: [],
             faceBufferInd: [1, 1],
             neighbors: [[], [], [], []],
@@ -175,20 +179,20 @@ export const Scene = {
             console.error('Setting neighbors of an undefined node');
             return;
         }
-        if (View['removeNeighbors'])
-            View['removeNeighbors'](node, node.neighbors[ind]);
+        if (View.removeNeighbors)
+            View.removeNeighbors(node, node.neighbors[ind]);
         node.neighbors[ind] = neighbors;
-        if (View['addNeighbors'])
-            View['addNeighbors'](node, neighbors);
+        if (View.addNeighbors)
+            View.addNeighbors(node, neighbors);
     },
 
-    addNeighbor(node: Node, ind: string | number, neighbor: Node) {
+    addNeighbor(node: Node, ind: number, neighbor: Node) {
         if (!node) {
             console.error('Adding neighbors to an undefined node');
             return;
         }
         node.neighbors[ind].push(neighbor);
-        if (View['addNeighbors'])
-            View['addNeighbors'](node, [neighbor]);
+        if (View.addNeighbors)
+            View.addNeighbors(node, [neighbor]);
     }
 }

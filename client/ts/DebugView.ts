@@ -6,7 +6,7 @@ let scene: THREE.Scene;
 let camera: THREE.PerspectiveCamera;
 let renderer: THREE.WebGLRenderer;
 let canvas: HTMLCanvasElement;
-let camAngle: 0;
+let camAngle = 0;
 let ambient: THREE.AmbientLight;
 let nodeToMeshMap = new Map<string, THREE.Mesh>();
 
@@ -66,14 +66,21 @@ export const DebugView = {
     },
 
     addBlock(block: Node) {
-        scene.add(nodeToMeshMap.get(block.name));
+        const mesh = nodeToMeshMap.get(block.name);
+        if (!mesh) {
+            console.error('Block mesh was not found');
+            return;
+        }
+        scene.add(mesh);
     },
 
     addNeighbors(node: Node, neighbors: Node[]) {
         const nodeMesh = nodeToMeshMap.get(node.name);
+        if (!nodeMesh) return;
         for (let iNei = 0; iNei < neighbors.length; ++iNei) {
             const neighbor = neighbors[iNei];
             const neighborMesh = nodeToMeshMap.get(neighbor.name);
+            if (!neighborMesh) continue;
             const posDiff = neighborMesh.position.clone().sub(nodeMesh.position);
             const geometry = new THREE.BufferGeometry().setFromPoints([
                 new THREE.Vector3(), posDiff.multiplyScalar(.5)]);
@@ -87,6 +94,7 @@ export const DebugView = {
     removeNeighbors(node: Node, neighbors: Node[]) {
         if (!neighbors) return;
         const nodeMesh = nodeToMeshMap.get(node.name);
+        if (!nodeMesh) return;
         for (let iNei = 0; iNei < neighbors.length; ++iNei) {
             const neighbor = neighbors[iNei];
             const toRemove = nodeMesh.getObjectByName('n' + neighbor.name);
@@ -95,14 +103,16 @@ export const DebugView = {
         }
     },
 
-    addChild(node: Node, child: Node) {
+    addChild(node: Node | null, child: Node | null) {
         if (!node || !child) return;
         const nodeMesh = nodeToMeshMap.get(node.name);
         if (!nodeMesh) {
             console.error('Mesh to add a child to was not found');
             return;
         }
-        const posDiff = nodeToMeshMap.get(child.name).position.clone().sub(nodeMesh.position);
+        const childMesh = nodeToMeshMap.get(child.name);
+        if (!childMesh) return;
+        const posDiff = childMesh.position.clone().sub(nodeMesh.position);
         const geometry = new THREE.BufferGeometry().setFromPoints([
             new THREE.Vector3(), posDiff]);
         const material = new THREE.LineBasicMaterial({ color: 0x00FF00 });
@@ -111,7 +121,7 @@ export const DebugView = {
         nodeMesh.add(line);
     },
 
-    removeChild(node: Node, child: Node) {
+    removeChild(node: Node | null, child: Node | null) {
         if (!node || !child) return;
         const nodeMesh = nodeToMeshMap.get(node.name);
         if (!nodeMesh) {
@@ -124,12 +134,15 @@ export const DebugView = {
     },
 
     hide(node: Node) {
-        DebugView.removeModel(nodeToMeshMap.get(node.name));
+        const mesh = nodeToMeshMap.get(node.name);
+        if (mesh)
+            DebugView.removeModel(mesh);
     },
 
     remove(node: Node) {
         DebugView.hide(node);
         const mesh = nodeToMeshMap.get(node.name);
+        if (!mesh) return;
 
         // the only children that should still be there are the tree edge representations,
         // the ones whose name start with a letter
@@ -143,6 +156,7 @@ export const DebugView = {
     removeModel(model: THREE.Object3D) {
         scene.remove(model);
     },
+
 
     isShown(model: { parent: THREE.Scene; }) {
         return model.parent === scene;
