@@ -2,6 +2,7 @@
     "include": ["ts/**/*"],
     "compilerOptions": {
         "outDir": "js",
+        "rootDir": "ts",
         "module": "NodeNext",
         "lib": ["ES2021", "DOM"],
         "moduleResolution": "nodenext",
