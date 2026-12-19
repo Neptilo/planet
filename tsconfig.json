@@ -1,0 +1,12 @@
+{
+  "include": ["playwright.config.ts", "tests/**/*"],
+  "compilerOptions": {
+    "target": "ES2021",
+    "lib": ["ES2021", "DOM"],
+    "module": "NodeNext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true
+  }
+}

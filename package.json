@@ -19,7 +19,8 @@
     "build:server": "npx tsc -p server/tsconfig.json",
     "build": "npm run build:client && npm run build:server",
     "server": "node server/js/main.js",
-    "all": "npm run build && npm run server"
+    "all": "npm run build && npm run server",
+    "test": "playwright test"
   },
   "dependencies": {
     "canvas": "^3.1.0",
@@ -29,8 +30,10 @@
     "ws": "^8.18.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/express": "^5.0.2",
     "@types/express-ws": "^3.0.5",
+    "@types/node": "^22.20.8",
     "@types/three": "^0.137.0",
     "typescript": "^5.8.3"
   },

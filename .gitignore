@@ -6,3 +6,5 @@ syntax: glob
 node_modules
 */js
 .idea
+test-results
+playwright-report
