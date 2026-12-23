@@ -1,4 +1,4 @@
-import { View } from './View.js';
+import { view } from './View.js';
 import { Controls } from './Controls.js';
 import { Scene, CharacterData} from './scene/Scene.js';
 
@@ -36,7 +36,7 @@ function onMessage(evt: { data: string; }) {
         case 'acceptConnection':
             Network.clientId = m.clientId;
             Network.characters = m.characters;
-            View.init(); // set up Three.js scene
+            view.init(); // set up Three.js scene
             Controls.init();
             Scene.init(); // populate scene with objects
             break;

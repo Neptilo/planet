@@ -17,12 +17,28 @@ const resolution = 1;
 const balloonAlphaMax = 0.75;
 const blockSegments = 8; // must be even for a proper block stitching
 
-let scene: THREE.Scene;
-let pivot: THREE.Object3D;
-let sun: THREE.DirectionalLight;
-let ambient: THREE.AmbientLight;
-let blockFaceBuffers: THREE.Uint16BufferAttribute[][];
-let nodeToMeshMap = new Map<string, THREE.Mesh>();
+// create a renderer sized to the container, append its canvas, and keep the
+// renderer size and the camera aspect following the container on resize
+export function initRenderer(
+    container: HTMLElement,
+    camera: THREE.PerspectiveCamera,
+    clearColor: number
+) {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    const renderer = new THREE.WebGLRenderer();
+    window.onresize = () => {
+        renderer.setSize(resolution * width, resolution * height);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+    };
+    window.onresize(new UIEvent(''));
+    renderer.setClearColor(clearColor, 1);
+    const canvas = renderer.domElement;
+    canvas.style.display = 'block';
+    container.appendChild(canvas);
+    return { renderer, canvas };
+}
 
 class PlayerCamera extends THREE.PerspectiveCamera {
     distance: number;
@@ -53,63 +69,90 @@ class PlayerCamera extends THREE.PerspectiveCamera {
     }
 }
 
-export const View = {
-    camera: null as PlayerCamera | null,
-    renderer: null as THREE.WebGLRenderer | null,
-    canvas: null as HTMLCanvasElement | null,
-    addChild: undefined as ((node: Node | null, child: Node | null) => void) | undefined,
-    removeChild: undefined as ((node: Node | null, child: Node | null) => void) | undefined,
-    addNeighbors: undefined as ((node: Node, neighbors: Node[]) => void) | undefined,
-    removeNeighbors: undefined as ((node: Node, neighbors: Node[]) => void) | undefined,
+// block-tree rendering: what the scene calls for every block node it creates or
+// links. The user view draws blocks and ignores the tree links; the debug view
+// draws boxes and links and has no player-facing side.
+export interface TreeView {
+    makeBlock(square: number[], sqrUvBounds: number[], planet: Planet, name: string): void;
+    addBlock(block: Node): void;
+    hide(node: Node): void;
+    remove(node: Node): void;
+    isShown(node: Node): boolean;
+    hasMesh(node: Node): boolean;
+    addChild?(node: Node | null, child: Node | null): void;
+    removeChild?(node: Node | null, child: Node | null): void;
+    addNeighbors?(node: Node, neighbors: Node[]): void;
+    removeNeighbors?(node: Node, neighbors: Node[]): void;
+}
+
+// what the rest of the client drives: the player-facing view, tree or composite
+export interface View extends TreeView {
+    camera: PlayerCamera | null;
+    canvas: HTMLCanvasElement | null;
+    renderer: THREE.WebGLRenderer | null;
+
+    init(container?: HTMLElement): void;
+    onPlayerSetup(player: Character): void;
+    updateBlockFaceBuffer(block: Node): void;
+    addCharacter(width: number, height: number): THREE.Mesh;
+    makeBalloon(text: string, character: Character): void;
+    update(): void;
+}
+
+// the game as the player sees it: one renderer, one scene, one mesh map per block node
+export class UserView implements View {
+    camera: PlayerCamera | null = null;
+    canvas: HTMLCanvasElement | null = null;
+    renderer: THREE.WebGLRenderer | null = null;
+    scene!: THREE.Scene;
+    pivot!: THREE.Object3D;
+    sun!: THREE.DirectionalLight;
+    ambient!: THREE.AmbientLight;
+    blockFaceBuffers: THREE.Uint16BufferAttribute[][] = [];
+    nodeToMeshMap = new Map<string, THREE.Mesh>();
+
     init(container?: HTMLElement) {
         if (!container)
             container = document.body;
 
-        scene = new THREE.Scene();
+        this.scene = new THREE.Scene();
 
         const width = container.clientWidth;
         const height = container.clientHeight;
-        View.camera = new PlayerCamera(width, height);
+        const playerCamera = new PlayerCamera(width, height);
+        this.camera = playerCamera;
 
-        const renderer = new THREE.WebGLRenderer();
-        View.renderer = renderer;
+        const { renderer, canvas } = initRenderer(container, playerCamera, 0x7EC0EE);
+        this.renderer = renderer;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        window.onresize = () => {
-            renderer.setSize(
-                resolution * width,
-                resolution * height);
-            View.camera!.aspect = width / height;
-            View.camera!.updateProjectionMatrix();
-        };
-        window.onresize(new UIEvent(''));
-        renderer.setClearColor(0x7EC0EE, 1);
-        View.canvas = renderer.domElement;
-        View.canvas.style.display = 'block';
-        container.appendChild(View.canvas);
+        this.canvas = canvas;
 
-        pivot = new THREE.Object3D();
-        pivot.add(View.camera);
-        pivot.rotation.x = View.camera.elevation - 0.5 * Math.PI;
+        this.pivot = new THREE.Object3D();
+        this.pivot.add(playerCamera);
+        this.pivot.rotation.x = playerCamera.elevation - 0.5 * Math.PI;
 
         // lighting
-        sun = new THREE.DirectionalLight(0xffffff, 1);
-        sun.shadow.camera.near = .1;
-        sun.castShadow = true;
-        sun.shadow.camera.left = -16;
-        sun.shadow.camera.right = 16;
-        sun.shadow.camera.top = 16;
-        sun.shadow.camera.bottom = -16;
-        scene.add(sun);
+        this.sun = new THREE.DirectionalLight(0xffffff, 1);
+        this.sun.shadow.camera.near = .1;
+        this.sun.castShadow = true;
+        this.sun.shadow.camera.left = -16;
+        this.sun.shadow.camera.right = 16;
+        this.sun.shadow.camera.top = 16;
+        this.sun.shadow.camera.bottom = -16;
+        this.scene.add(this.sun);
 
-        ambient = new THREE.AmbientLight(0x000420);
-        scene.add(ambient);
+        this.ambient = new THREE.AmbientLight(0x000420);
+        this.scene.add(this.ambient);
 
-        // create 9 face buffers with different combinations of special borders
-        // The special borders are designed so that blocks stitch seamlessly with
-        // neighbors with lower LOD.
-        // iBuf and jBuf define which special borders to use
-        blockFaceBuffers = [];
+        this.blockFaceBuffers = this.buildBlockFaceBuffers();
+    }
+
+    // 9 face buffers with different combinations of special borders.
+    // The special borders are designed so that blocks stitch seamlessly with
+    // neighbors with lower LOD. iBuf and jBuf define which special borders to use.
+    buildBlockFaceBuffers() {
+        const blockFaceBuffers: THREE.Uint16BufferAttribute[][] = [];
         const segments = blockSegments;
         for (let iBuf = 0; iBuf < 3; iBuf++) {
             // 0 means left, 1 none, 2 right
@@ -161,13 +204,14 @@ export const View = {
             }
             blockFaceBuffers.push(bufs);
         }
-    },
+        return blockFaceBuffers;
+    }
 
     onPlayerSetup(player: Character) {
-        player.model.add(pivot);
-        pivot.position.y = player.eyeAltitude - player.size.height / 2;
-        sun.target = player.model;
-    },
+        player.model.add(this.pivot);
+        this.pivot.position.y = player.eyeAltitude - player.size.height / 2;
+        this.sun.target = player.model;
+    }
 
     // sqrUvBounds = [uMin, vMin, uMax, vMax]
     makeBlock(
@@ -218,7 +262,7 @@ export const View = {
         geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
 
         // faces
-        geometry.setIndex(blockFaceBuffers[1][1]);
+        geometry.setIndex(this.blockFaceBuffers[1][1]);
 
         // normals
         geometry.computeVertexNormals();
@@ -227,20 +271,20 @@ export const View = {
         model.receiveShadow = true;
         model.castShadow = true;
         model.name = name;
-        nodeToMeshMap.set(name, model);
-    },
+        this.nodeToMeshMap.set(name, model);
+    }
 
     addBlock(block: Node) {
-        const mesh = nodeToMeshMap.get(block.name);
+        const mesh = this.nodeToMeshMap.get(block.name);
         if (!mesh) {
             console.error('Block mesh was not found');
             return;
         }
-        scene.add(mesh);
-    },
+        this.scene.add(mesh);
+    }
 
     updateBlockFaceBuffer(block: Node) {
-        const mesh = nodeToMeshMap.get(block.name);
+        const mesh = this.nodeToMeshMap.get(block.name);
         if (!mesh) {
             console.error('Block mesh was not found');
             return;
@@ -249,11 +293,11 @@ export const View = {
 
         // use the appropriate face buffer template
         const fbi = block.faceBufferInd;
-        geometry.setIndex(blockFaceBuffers[fbi[0]][fbi[1]]);
+        geometry.setIndex(this.blockFaceBuffers[fbi[0]][fbi[1]]);
 
         // normals depend on the triangles
         geometry.computeVertexNormals();
-    },
+    }
 
     addCharacter(width: number, height: number) {
         const geometry = new THREE.PlaneGeometry(width, height);
@@ -277,9 +321,9 @@ export const View = {
         model.add(box);
         box.castShadow = true;
         model.rotation.order = 'ZXY';
-        scene.add(model);
+        this.scene.add(model);
         return model;
-    },
+    }
 
     makeBalloon(text: string, character: Character) {
         // constants
@@ -344,33 +388,37 @@ export const View = {
 
         img.onload = () => onBalloonImgLoad(img.customData, img);
         img.src = "data:image/svg+xml," + encodeURIComponent(data);
-    },
+    }
 
     hide(node: Node) {
-        const mesh = nodeToMeshMap.get(node.name);
+        const mesh = this.nodeToMeshMap.get(node.name);
         if (mesh)
-            View.removeModel(mesh);
-    },
+            this.removeModel(mesh);
+    }
 
     remove(node: Node) {
-        View.hide(node);
-        const mesh = nodeToMeshMap.get(node.name);
+        this.hide(node);
+        const mesh = this.nodeToMeshMap.get(node.name);
         if (mesh) {
             // the index attribute is a template shared between blocks: clearing it
             // keeps dispose from deleting the GL buffer the other blocks still use
             mesh.geometry.index = null;
             mesh.geometry.dispose();
         }
-        nodeToMeshMap.delete(node.name);
-    },
+        this.nodeToMeshMap.delete(node.name);
+    }
 
     removeModel(model: THREE.Object3D) {
-        scene.remove(model);
-    },
+        this.scene.remove(model);
+    }
 
     isShown(node: Node) {
-        return nodeToMeshMap.get(node.name)?.parent === scene;
-    },
+        return this.nodeToMeshMap.get(node.name)?.parent === this.scene;
+    }
+
+    hasMesh(node: Node) {
+        return this.nodeToMeshMap.has(node.name);
+    }
 
     update() {
         const player = Scene.player!;
@@ -400,7 +448,7 @@ export const View = {
             if (character.balloonModel) {
                 character.balloonModel.rotation.y =
                     player.model.rotation.y - character.model.rotation.y;
-                character.balloonModel.rotation.x = pivot.rotation.x;
+                character.balloonModel.rotation.x = this.pivot.rotation.x;
 
                 // calculate distance between character and player
                 const charDist =
@@ -410,7 +458,7 @@ export const View = {
                 const dDef = PlayerCamera.defaultDistance;
                 const dNear = 1; // minimum distance for which a balloon is still visible
                 const dFar = 12; // maximum distance for which a balloon is still visible
-                const d = charDist + View.camera!.distance;
+                const d = charDist + this.camera!.distance;
 
                 // This formula yields an opacity of balloonAlphaMax when d == dDef,
                 // and a null opacity when d == dNear or dFar
@@ -422,19 +470,24 @@ export const View = {
             }
         }
 
-        sun.position.x = player.model.position.x + 4;
-        sun.position.y = player.model.position.y;
-        sun.position.z = player.model.position.z;
+        this.sun.position.x = player.model.position.x + 4;
+        this.sun.position.y = player.model.position.y;
+        this.sun.position.z = player.model.position.z;
 
-        View.camera!.applyActions();
-        View.camera!.position.z = View.camera!.distance;
+        const camera = this.camera!;
+        camera.applyActions();
+        camera.position.z = camera.distance;
 
-        View.renderer!.render(scene, View.camera!);
-    },
-
-    hasMesh(node: Node) {
-        return nodeToMeshMap.has(node.name);
+        this.renderer!.render(this.scene, camera);
     }
+}
+
+// the view the rest of the client drives; SideDebugView swaps in a side-by-side
+// user and debug view when its module is loaded
+export let view: View = new UserView();
+
+export function setView(newView: View) {
+    view = newView;
 }
 
 function onBalloonImgLoad(data: BalloonImgData, that: HTMLImageElement) {

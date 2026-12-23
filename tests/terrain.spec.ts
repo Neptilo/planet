@@ -69,8 +69,8 @@ async function countFarRefinedNodes(page: Page): Promise<number> {
 async function readGeometryCount(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const viewUrl: string = '/js/View.js';
-    const { View } = await import(viewUrl) as { View: ClientView };
-    return View.renderer!.info.memory.geometries;
+    const { view } = await import(viewUrl) as { view: ClientView };
+    return view.renderer!.info.memory.geometries;
   });
 }
 

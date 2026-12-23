@@ -1,4 +1,4 @@
-import { View } from '../View.js';
+import { view } from '../View.js';
 import { Game } from '../Game.js';
 import { Network } from '../Network.js';
 import { SphericalPosition } from '../Geom.js';
@@ -65,19 +65,19 @@ export const Scene = {
         const squareUv = Game.getSquareUvFromSphericalPosition(
             sphericalPosition.theta, sphericalPosition.phi, Scene.planet!);
         Scene.planet!.updateTerrain(squareUv.uv, squareUv.square);
-        if (View.onPlayerSetup)
-            View.onPlayerSetup(player);
+        if (view.onPlayerSetup)
+            view.onPlayerSetup(player);
         Game.init();
     },
 
     setChild(node: Node | null, ind: number, child: Node | null) {
         const blockList = node ? node.subBlocks : Scene.planet!.blocks;
-        if (View.removeChild)
-            View.removeChild(node, blockList[ind]);
+        if (view.removeChild)
+            view.removeChild(node, blockList[ind]);
         if (child) blockList[ind] = child;
         else delete blockList[ind];
-        if (View.addChild)
-            View.addChild(node, child);
+        if (view.addChild)
+            view.addChild(node, child);
     },
 
     createBlock(data: BlockData) {
@@ -99,7 +99,7 @@ export const Scene = {
             neighbors: [[], [], [], []],
             name: data.name
         };
-        View.makeBlock(data.square, data.sqrUvBounds, data.planet, data.name);
+        view.makeBlock(data.square, data.sqrUvBounds, data.planet, data.name);
         Scene.setChild(data.parentNode, data.id, child);
         const curBlock = blockList[data.id];
 
@@ -114,7 +114,7 @@ export const Scene = {
 
         // show this top-level block right away and connect neighbors
         // iNei represents -x, +x, -y, +y
-        View.addBlock(curBlock);
+        view.addBlock(curBlock);
         for (let iNei = 0; iNei < 4; iNei++) {
             let dir = iNei % 2;
             let dim = (iNei - dir) / 2;
@@ -161,7 +161,7 @@ export const Scene = {
                 // facing neighbor sub-blocks in the given direction
                 const idA = (1 + dim) * dir;
                 const idB = idA + 2 - dim;
-                const nodeInScene = View.isShown(neighbor);
+                const nodeInScene = view.isShown(neighbor);
                 // only if parent neighbor is not shown,
                 // set its children as neighbors
                 if (!nodeInScene)
@@ -180,11 +180,11 @@ export const Scene = {
             console.error('Setting neighbors of an undefined node');
             return;
         }
-        if (View.removeNeighbors)
-            View.removeNeighbors(node, node.neighbors[ind]);
+        if (view.removeNeighbors)
+            view.removeNeighbors(node, node.neighbors[ind]);
         node.neighbors[ind] = neighbors;
-        if (View.addNeighbors)
-            View.addNeighbors(node, neighbors);
+        if (view.addNeighbors)
+            view.addNeighbors(node, neighbors);
     },
 
     addNeighbor(node: Node, ind: number, neighbor: Node) {
@@ -193,7 +193,7 @@ export const Scene = {
             return;
         }
         node.neighbors[ind].push(neighbor);
-        if (View.addNeighbors)
-            View.addNeighbors(node, [neighbor]);
+        if (view.addNeighbors)
+            view.addNeighbors(node, [neighbor]);
     }
 }

@@ -89,8 +89,8 @@ test('mouse wheel zooms the camera in', async ({ page }) => {
   await openGame(page);
   const distance = () => page.evaluate(async () => {
     const viewUrl: string = '/js/View.js';
-    const { View } = await import(viewUrl) as { View: { camera: { distance: number } | null } };
-    return View.camera!.distance;
+    const { view } = await import(viewUrl) as { view: { camera: { distance: number } | null } };
+    return view.camera!.distance;
   });
   const before = await distance();
   await page.mouse.move(400, 300);

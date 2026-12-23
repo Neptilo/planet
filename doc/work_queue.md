@@ -1,6 +1,12 @@
 # Open work (backlog)
 
-There is no local task file: open work lives in the GitHub issues of `Neptilo/planet` (labels `bug`, `enhancement`, `task`). List them with titles, labels and a body excerpt:
+There is no local task file: open work lives in the GitHub issues of `Neptilo/planet` (labels `bug`, `enhancement`, `task`). List them with titles and labels:
+
+```
+gh issue list --repo Neptilo/planet --state open --limit 50
+```
+
+Single issue with its body and comments: `gh issue view <n> --repo Neptilo/planet` and `--comments`. If `gh` is not logged in (`gh auth login`), fall back to the anonymous API:
 
 ```
 curl -s "https://api.github.com/repos/Neptilo/planet/issues?state=open&per_page=50" | python -c "import json,sys

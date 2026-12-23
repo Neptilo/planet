@@ -1,80 +1,110 @@
-import { View } from './View.js';
+import { UserView, View, setView } from './View.js';
 import { DebugView } from './DebugView.js';
-import { Node } from './scene/Scene.js'
+import { Node } from './scene/Scene.js';
+import { Character } from './scene/Character.js';
 import { Planet } from "./scene/Planet.js";
 
-export const UserView = { ...View };
+// side-by-side user view and debug view, each in half of the page; acts as the
+// View the rest of the client drives by forwarding to both
+export class SideDebugView implements View {
+    userView = new UserView();
+    debugView = new DebugView();
 
-View.init = () => {
-    const userView = document.createElement('div');
-    const debugView = document.createElement('div');
-    userView.style.height = '100%';
-    userView.style.flex = '50%';
-    debugView.style.height = '100%';
-    debugView.style.flex = '50%';
-    document.body.appendChild(userView);
-    document.body.appendChild(debugView);
-    document.body.style.display = 'flex';
-    UserView.init(userView);
-    DebugView.init(debugView);
+    get camera() {
+        return this.userView.camera;
+    }
+
+    get canvas() {
+        return this.userView.canvas;
+    }
+
+    get renderer() {
+        return this.userView.renderer;
+    }
+
+    init() {
+        const userContainer = document.createElement('div');
+        const debugContainer = document.createElement('div');
+        userContainer.style.height = '100%';
+        userContainer.style.flex = '50%';
+        debugContainer.style.height = '100%';
+        debugContainer.style.flex = '50%';
+        document.body.appendChild(userContainer);
+        document.body.appendChild(debugContainer);
+        document.body.style.display = 'flex';
+        this.userView.init(userContainer);
+        this.debugView.init(debugContainer);
+    }
+
+    onPlayerSetup(player: Character) {
+        this.userView.onPlayerSetup(player);
+    }
+
+    makeBlock(
+        square: number[],
+        sqrUvBounds: number[],
+        planet: Planet,
+        name: string
+    ) {
+        this.userView.makeBlock(square, sqrUvBounds, planet, name);
+        this.debugView.makeBlock(square, sqrUvBounds, planet, name);
+    }
+
+    addBlock(block: Node) {
+        this.userView.addBlock(block);
+        this.debugView.addBlock(block);
+    }
+
+    updateBlockFaceBuffer(block: Node) {
+        this.userView.updateBlockFaceBuffer(block);
+    }
+
+    addCharacter(width: number, height: number) {
+        return this.userView.addCharacter(width, height);
+    }
+
+    makeBalloon(text: string, character: Character) {
+        this.userView.makeBalloon(text, character);
+    }
+
+    addNeighbors(node: Node, neighbors: Node[]) {
+        this.debugView.addNeighbors(node, neighbors);
+    }
+
+    removeNeighbors(node: Node, neighbors: Node[]) {
+        this.debugView.removeNeighbors(node, neighbors);
+    }
+
+    addChild(node: Node | null, child: Node | null) {
+        this.debugView.addChild(node, child);
+    }
+
+    removeChild(node: Node | null, child: Node | null) {
+        this.debugView.removeChild(node, child);
+    }
+
+    hide(node: Node) {
+        this.userView.hide(node);
+        this.debugView.hide(node);
+    }
+
+    remove(node: Node) {
+        this.userView.remove(node);
+        this.debugView.remove(node);
+    }
+
+    isShown(node: Node) {
+        return this.userView.isShown(node);
+    }
+
+    hasMesh(node: Node) {
+        return this.userView.hasMesh(node);
+    }
+
+    update() {
+        this.userView.update();
+        this.debugView.update();
+    }
 }
 
-View.makeBlock = (
-    square: number[],
-    sqrUvBounds: number[],
-    planet: Planet,
-    name: string
-) => {
-    UserView.makeBlock(square, sqrUvBounds, planet, name);
-    DebugView.makeBlock(square, sqrUvBounds, planet, name);
-}
-
-View.addBlock = (block) => {
-    UserView.addBlock(block);
-    DebugView.addBlock(block);
-}
-
-View.updateBlockFaceBuffer = (block) => {
-    UserView.updateBlockFaceBuffer(block);
-}
-
-View.addNeighbors = (node: Node, neighbors: Node[]) => {
-    const debugNeighbors: Node[] = [];
-    for (let iNei = 0; iNei < neighbors.length; ++iNei)
-        debugNeighbors.push(neighbors[iNei]);
-    DebugView.addNeighbors(node, debugNeighbors);
-}
-
-View.removeNeighbors = (node: Node, neighbors: Node[]) => {
-    const debugNeighbors: Node[] = [];
-    for (let iNei = 0; iNei < neighbors.length; ++iNei)
-        debugNeighbors.push(neighbors[iNei]);
-    DebugView.removeNeighbors(node, debugNeighbors);
-}
-
-View.addChild = (node: Node | null, child: Node | null) => {
-    DebugView.addChild(node, child);
-}
-
-View.removeChild = (node: Node | null, child: Node | null) => {
-    DebugView.removeChild(node, child);
-}
-
-View.hide = (node: Node) => {
-    UserView.hide(node);
-    DebugView.hide(node);
-}
-
-View.remove = (node: Node) => {
-    UserView.remove(node);
-    DebugView.remove(node);
-}
-
-View.isShown = (node: Node) => {
-    return UserView.isShown(node);
-}
-
-View.update = () => {
-    UserView.update();
-    DebugView.update();
-}
+setView(new SideDebugView());

@@ -1,4 +1,4 @@
-import { View } from './View.js';
+import { view } from './View.js';
 import { Network } from './Network.js';
 
 const characterActions = ['jump', 'left', 'forward', 'right', 'back'];
@@ -9,7 +9,7 @@ export const Controls = {
     init() {
         document.onkeydown = handleKeyDown;
         document.onkeyup = handleKeyUp;
-        View.canvas!.addEventListener('wheel', handleMouseWheel, false);
+        view.canvas!.addEventListener('wheel', handleMouseWheel, false);
     }
 }
     
@@ -64,7 +64,7 @@ function switchAction(event: { key: string; }, on: boolean) {
         }
         for (let i in cameraActions) {
             if (action == cameraActions[i]) {
-                View.camera!.currentActions[action] = on;
+                view.camera!.currentActions[action] = on;
                 break;
             }
         }
@@ -97,9 +97,9 @@ function handleKeyUp(event: KeyboardEvent) {
 function handleMouseWheel(e: WheelEvent) {
     const delta = e.deltaY || -e.detail;
     if (delta >= 0)
-        View.camera!.zoomIn();
+        view.camera!.zoomIn();
     else
-        View.camera!.zoomOut();
+        view.camera!.zoomOut();
 }
 
 function handleTextInput(event: Event) {

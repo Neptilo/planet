@@ -1,6 +1,6 @@
 import { Planet } from './Planet.js';
 import { Scene, Node } from './Scene.js';
-import { View } from '../View.js';
+import { view } from '../View.js';
 import { Geom } from '../Geom.js';
 
 // helper class grouping information needed when visiting a planet's terrain
@@ -35,7 +35,7 @@ export class TerrainVisitor {
         for (let i in node.subBlocks)
             this.deleteBlockNode(node, Number(i), path + String(i));
         node.subBlocks = [];
-        View.remove(node);
+        view.remove(node);
         Scene.setChild(parentNode, ind, null);
     }
 
@@ -55,7 +55,7 @@ export class TerrainVisitor {
         if (node.subBlocks.length) {
             // block has children
 
-            if (!View.hasMesh(node)) {
+            if (!view.hasMesh(node)) {
                 console.error('Block has children but no mesh');
                 return;
             }
@@ -68,7 +68,7 @@ export class TerrainVisitor {
                 let mayUnrefine = true;
                 for (const key in node.subBlocks) {
                     const subBlock = node.subBlocks[Number(key)];
-                    anyNodeInScene ||= View.isShown(subBlock);
+                    anyNodeInScene ||= view.isShown(subBlock);
                     let iNei: number;
                     for (iNei = 0; iNei < 4; iNei++) {
                         if (subBlock.neighbors[iNei].length == 2) {
@@ -106,9 +106,9 @@ export class TerrainVisitor {
                                 // those neighbors must have coarser sides
                                 if (xNeighbors.length == 2) {
                                     xNeighbors[0].faceBufferInd[0] = 2 * (1 - x);
-                                    View.updateBlockFaceBuffer(xNeighbors[0]);
+                                    view.updateBlockFaceBuffer(xNeighbors[0]);
                                     xNeighbors[1].faceBufferInd[0] = 2 * (1 - x);
-                                    View.updateBlockFaceBuffer(xNeighbors[1]);
+                                    view.updateBlockFaceBuffer(xNeighbors[1]);
                                 }
                             }
                         }
@@ -121,9 +121,9 @@ export class TerrainVisitor {
                                 Scene.setNeighbors(childYNeighbors[0], 3 - y, [node]);
                                 if (yNeighbors.length == 2) {
                                     yNeighbors[0].faceBufferInd[1] = 2 * (1 - y);
-                                    View.updateBlockFaceBuffer(yNeighbors[0]);
+                                    view.updateBlockFaceBuffer(yNeighbors[0]);
                                     yNeighbors[1].faceBufferInd[1] = 2 * (1 - y);
-                                    View.updateBlockFaceBuffer(yNeighbors[1]);
+                                    view.updateBlockFaceBuffer(yNeighbors[1]);
                                 }
                             }
                         }
@@ -136,7 +136,7 @@ export class TerrainVisitor {
                     node.subBlocks = [];
 
                     // show parent block
-                    View.addBlock(node);
+                    view.addBlock(node);
                     node.name = path;
                 } else {
                     // the children can't be merged until a finer neighbor has
@@ -158,14 +158,14 @@ export class TerrainVisitor {
             } else if (node.subBlocks.length == 4) {
                 // block is not too far and has all its children
 
-                const nodeInScene = View.isShown(node);
+                const nodeInScene = view.isShown(node);
                 const facesAreFine =
                     node.faceBufferInd[0] == 1 && node.faceBufferInd[1] == 1;
                 const mayRefine = nodeInScene && facesAreFine;
 
                 // if we're going to show the children node, hide the parent
                 if (mayRefine)
-                    View.hide(node);
+                    view.hide(node);
 
                 // visit children nodes
                 // don't visit sub-blocks until all four are available
@@ -196,7 +196,7 @@ export class TerrainVisitor {
                                 Scene.setNeighbors(node.subBlocks[i], x, [xNeighbors[y]]);
                                 Scene.setNeighbors(xNeighbors[y], 1 - x, [node.subBlocks[i]]);
                                 xNeighbors[y].faceBufferInd[0] = 1;
-                                View.updateBlockFaceBuffer(xNeighbors[y]);
+                                view.updateBlockFaceBuffer(xNeighbors[y]);
                                 break;
                         }
                         const yNeighbors = node.neighbors[2 + y];
@@ -213,15 +213,15 @@ export class TerrainVisitor {
                                 Scene.setNeighbors(node.subBlocks[i], 2 + y, [yNeighbors[x]]);
                                 Scene.setNeighbors(yNeighbors[x], 3 - y, [node.subBlocks[i]]);
                                 yNeighbors[x].faceBufferInd[1] = 1;
-                                View.updateBlockFaceBuffer(yNeighbors[x]);
+                                view.updateBlockFaceBuffer(yNeighbors[x]);
                                 break;
                         }
 
                         if (node.subBlocks[i].faceBufferInd[0] != 1 ||
                             node.subBlocks[i].faceBufferInd[1] != 1)
-                            View.updateBlockFaceBuffer(node.subBlocks[i]);
+                            view.updateBlockFaceBuffer(node.subBlocks[i]);
 
-                        View.addBlock(node.subBlocks[i]);
+                        view.addBlock(node.subBlocks[i]);
                         node.subBlocks[i].name = path + String(i);
                     }
 

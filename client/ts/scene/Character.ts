@@ -1,5 +1,5 @@
 import { SphericalPosition } from '../Geom.js';
-import { View } from '../View.js';
+import { view } from '../View.js';
 import { disposeObject } from '../dispose.js';
 import { CharacterData, CharacterActions } from './Scene.js';
 
@@ -33,14 +33,14 @@ export class Character {
         this.altitude = data.altitude;
         this.groundAltitude = this.altitude;
 
-        this.model = View.addCharacter(this.size.width, this.size.height);
+        this.model = view.addCharacter(this.size.width, this.size.height);
     }
 
     updateBalloon(text: string | boolean) {
         if (text != this.balloonText) {
             this.balloonText = String(text);
             if (text) {
-                View.makeBalloon(String(text), this);
+                view.makeBalloon(String(text), this);
             } else {
                 if (this.balloonModel)
                     disposeObject(this.balloonModel);

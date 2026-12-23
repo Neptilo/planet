@@ -2,7 +2,7 @@ import { SphericalPosition } from './Geom.js';
 import { Scene, BlockData } from './scene/Scene.js';
 import { Planet } from "./scene/Planet.js";
 import { Character } from "./scene/Character.js";
-import { View } from './View.js';
+import { view } from './View.js';
 
 let slopeThreshold = 1;
 let lastTime = 0;
@@ -73,7 +73,7 @@ function tick() {
     lastTime = timeNow;
 
     // update scene
-    View.update();
+    view.update();
 
     // run scheduled tasks
     if (Game.taskList.length) {
