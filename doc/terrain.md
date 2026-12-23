@@ -4,4 +4,4 @@
 
 - A far node whose children cannot merge yet (a child has two neighbours on one side, i.e. a finer neighbour) must still have its children visited, so the finer neighbour can unrefine bottom-up. Skipping that subtree left far blocks refined forever (issue #19).
 - Every refined node has a mesh, every mesh is in `View`'s `nodeToMeshMap`; `View.isShown` tests whether the mesh's parent is the scene.
-- Tests: see [tests.md](tests.md) for the far-refined-node check and the teleporting trick used to move the player client-side.
+- Tests: `tests/terrain.spec.ts` (far-refined-node check and block geometry release); see [tests.md](tests.md) for the teleporting trick used to move the player client-side.

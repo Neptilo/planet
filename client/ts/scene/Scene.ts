@@ -4,6 +4,7 @@ import { Network } from '../Network.js';
 import { SphericalPosition } from '../Geom.js';
 import { Planet } from './Planet.js';
 import { Character } from './Character.js';
+import { disposeObject } from '../dispose.js';
 
 export type CharacterData = {
     bearing: number;
@@ -45,7 +46,7 @@ export const Scene = {
 
     removeCharacter(characterId: string) {
         const character = Scene.objects![characterId];
-        View.removeModel(character.model);
+        disposeObject(character.model);
         delete Scene.objects![characterId];
     },
 

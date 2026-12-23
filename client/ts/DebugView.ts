@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Node } from "./scene/Scene.js";
 import { Planet } from "./scene/Planet.js";
+import { disposeObject } from "./dispose.js";
 
 let scene: THREE.Scene;
 let camera: THREE.PerspectiveCamera;
@@ -99,7 +100,7 @@ export const DebugView = {
             const neighbor = neighbors[iNei];
             const toRemove = nodeMesh.getObjectByName('n' + neighbor.name);
             if (!toRemove) continue;
-            nodeMesh.remove(toRemove);
+            disposeObject(toRemove);
         }
     },
 
@@ -130,7 +131,7 @@ export const DebugView = {
         }
         const toRemove = nodeMesh.getObjectByName('c' + child.name);
         if (!toRemove) return;
-        nodeMesh.remove(toRemove);
+        disposeObject(toRemove);
     },
 
     hide(node: Node) {
@@ -150,6 +151,7 @@ export const DebugView = {
             if (!isNaN(Number(child.name[0])))
                 console.error('Removing node mesh that still has node children');
 
+        disposeObject(mesh);
         nodeToMeshMap.delete(node.name);
     },
 

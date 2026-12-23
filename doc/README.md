@@ -1,13 +1,13 @@
 # Project documentation index
 
 - [three_client.md](three_client.md) — **Client Three.js dependency (npm three 0.137)**
-  Non-obvious constraints: why `@types/three` is pinned, shared index attributes on block updates, character plane UV order.
+  Non-obvious constraints: why `@types/three` is pinned, shared index attributes, resource disposal and shared block material, character plane UV order.
 - [typecheck.md](typecheck.md) — **Type-checking and building the TypeScript sources (strict mode)**
   Commands to type-check without emitting, build, count errors compactly, and find untyped escapes.
 - [terrain.md](terrain.md) — **Terrain blocks: refinement and unloading**
   How `updateTerrain` loads/unloads blocks and why a far node must still visit its children to unrefine (issue #19).
 - [tests.md](tests.md) — **End-to-end tests (Playwright)**
-  How the suite runs, server-owned state and `updateState` filtering, jump timing, built-JS requirement.
+  How the suite runs and is split, server-owned state and `updateState` filtering, terrain task waiting, stale server pitfall, jump timing, built-JS requirement.
 - [work_queue.md](work_queue.md) — **Open work (backlog)**
   Where open tasks live (GitHub issues) and the one-liner to list them.
 

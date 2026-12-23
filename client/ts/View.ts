@@ -3,6 +3,7 @@ import { Game } from './Game.js';
 import { Scene, Node } from './scene/Scene.js';
 import { Character } from './scene/Character.js';
 import { Planet } from './scene/Planet.js';
+import { disposeObject } from './dispose.js';
 
 type BalloonImgData = {
     canvas: HTMLCanvasElement;
@@ -17,7 +18,6 @@ const balloonAlphaMax = 0.75;
 const blockSegments = 8; // must be even for a proper block stitching
 
 let scene: THREE.Scene;
-let renderer: THREE.WebGLRenderer;
 let pivot: THREE.Object3D;
 let sun: THREE.DirectionalLight;
 let ambient: THREE.AmbientLight;
@@ -55,6 +55,7 @@ class PlayerCamera extends THREE.PerspectiveCamera {
 
 export const View = {
     camera: null as PlayerCamera | null,
+    renderer: null as THREE.WebGLRenderer | null,
     canvas: null as HTMLCanvasElement | null,
     addChild: undefined as ((node: Node | null, child: Node | null) => void) | undefined,
     removeChild: undefined as ((node: Node | null, child: Node | null) => void) | undefined,
@@ -70,7 +71,8 @@ export const View = {
         const height = container.clientHeight;
         View.camera = new PlayerCamera(width, height);
 
-        renderer = new THREE.WebGLRenderer();
+        const renderer = new THREE.WebGLRenderer();
+        View.renderer = renderer;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         window.onresize = () => {
@@ -221,7 +223,7 @@ export const View = {
         // normals
         geometry.computeVertexNormals();
 
-        const model = new THREE.Mesh(geometry, planet.material.clone());
+        const model = new THREE.Mesh(geometry, planet.material);
         model.receiveShadow = true;
         model.castShadow = true;
         model.name = name;
@@ -352,6 +354,13 @@ export const View = {
 
     remove(node: Node) {
         View.hide(node);
+        const mesh = nodeToMeshMap.get(node.name);
+        if (mesh) {
+            // the index attribute is a template shared between blocks: clearing it
+            // keeps dispose from deleting the GL buffer the other blocks still use
+            mesh.geometry.index = null;
+            mesh.geometry.dispose();
+        }
         nodeToMeshMap.delete(node.name);
     },
 
@@ -420,7 +429,7 @@ export const View = {
         View.camera!.applyActions();
         View.camera!.position.z = View.camera!.distance;
 
-        renderer.render(scene, View.camera!);
+        View.renderer!.render(scene, View.camera!);
     },
 
     hasMesh(node: Node) {
@@ -489,7 +498,7 @@ function onBalloonImgLoad(data: BalloonImgData, that: HTMLImageElement) {
     });
 
     if (data.character.balloonModel)
-        data.character.model.remove(data.character.balloonModel);
+        disposeObject(data.character.balloonModel);
 
     data.character.balloonModel = new THREE.Mesh(geometry, material);
     data.character.balloonModel.rotation.order = 'YXZ';
