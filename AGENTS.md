@@ -11,7 +11,3 @@ All permanent project knowledge lives under `doc/`.
 ## Client and server keep parallel scene models
 
 `client/ts/scene/` and `server/ts/scene/` both define `Planet`, `Character` and `Scene`, but they are separate implementations. A shared field or constant (character speeds, sizes, planet radius, altitude range) must be changed in both copies.
-
-## Code formatting
-
-New and edited HTML/CSS/TS must remain human-readable and follow the indentation style and tab size used by neighboring files.
