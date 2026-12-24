@@ -2,7 +2,7 @@ import { view } from './View.js';
 import { Controls } from './Controls.js';
 import { Scene, CharacterData} from './scene/Scene.js';
 
-const wsUri = 'ws://' + window.location.hostname + ':8020';
+const WS_URI = 'ws://' + window.location.hostname + ':8020';
 let ws: WebSocket;
 
 export const Network = {
@@ -10,7 +10,7 @@ export const Network = {
     clientId: -1,
 
     init() {
-        ws = new WebSocket(wsUri);
+        ws = new WebSocket(WS_URI);
         ws.onopen = onOpen;
         ws.onclose = onClose;
         ws.onmessage = onMessage;

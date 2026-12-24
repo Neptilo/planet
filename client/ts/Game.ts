@@ -4,7 +4,7 @@ import { Planet } from "./scene/Planet.js";
 import { Character } from "./scene/Character.js";
 import { view } from './View.js';
 
-let slopeThreshold = 1;
+const SLOPE_THRESHOLD = 1;
 // shared by the client render loop and the server loops
 export const FRAME_DURATION = 1000 / 60;
 let lastTime = 0;
@@ -194,7 +194,7 @@ function moveObject(object: Character, deltaTime: number, planet: Planet) {
             newTheta, newPhi, planet);
         const newGroundAltitude = Game.getAltitudeFromUv(
             newSquareUv.uv, newSquareUv.square, planet);
-        if ((newGroundAltitude - object.altitude) / Math.abs(hd) <= slopeThreshold) {
+        if ((newGroundAltitude - object.altitude) / Math.abs(hd) <= SLOPE_THRESHOLD) {
             object.sphericalPosition.theta = newTheta;
             object.sphericalPosition.phi = newPhi;
             object.bearing = newBearing;

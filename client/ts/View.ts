@@ -13,9 +13,9 @@ type BalloonImgData = {
     character: Character;
 }
 
-const resolution = 1;
-const balloonAlphaMax = 0.75;
-const blockSegments = 8; // must be even for a proper block stitching
+const RESOLUTION = 1;
+const BALLOON_ALPHA_MAX = 0.75;
+const BLOCK_SEGMENTS = 8; // must be even for a proper block stitching
 
 // create a renderer sized to the container, append its canvas, and keep the
 // renderer size and the camera aspect following the container on resize
@@ -28,7 +28,7 @@ export function initRenderer(
     const height = container.clientHeight;
     const renderer = new THREE.WebGLRenderer();
     window.onresize = () => {
-        renderer.setSize(resolution * width, resolution * height);
+        renderer.setSize(RESOLUTION * width, RESOLUTION * height);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
     };
@@ -153,7 +153,7 @@ export class UserView implements View {
     // neighbors with lower LOD. iBuf and jBuf define which special borders to use.
     buildBlockFaceBuffers() {
         const blockFaceBuffers: THREE.Uint16BufferAttribute[][] = [];
-        const segments = blockSegments;
+        const segments = BLOCK_SEGMENTS;
         for (let iBuf = 0; iBuf < 3; iBuf++) {
             // 0 means left, 1 none, 2 right
 
@@ -221,7 +221,7 @@ export class UserView implements View {
         name: string
     ) {
         const geometry = new THREE.BufferGeometry();
-        const segments = blockSegments;
+        const segments = BLOCK_SEGMENTS;
         const uExtent = sqrUvBounds[2] - sqrUvBounds[0];
         const vExtent = sqrUvBounds[3] - sqrUvBounds[1];
 
@@ -460,13 +460,13 @@ export class UserView implements View {
                 const dFar = 12; // maximum distance for which a balloon is still visible
                 const d = charDist + this.camera!.distance;
 
-                // This formula yields an opacity of balloonAlphaMax when d == dDef,
+                // This formula yields an opacity of BALLOON_ALPHA_MAX when d == dDef,
                 // and a null opacity when d == dNear or dFar
                 // So balloons are more transparent when too close or too far from camera
                 const dLim = d <= dDef ? dNear : dFar;
                 const deltaRatio = (d - dDef) / (dLim - dDef);
                 (character.balloonModel.material as THREE.Material).opacity =
-                    balloonAlphaMax * (1 - deltaRatio * deltaRatio);
+                    BALLOON_ALPHA_MAX * (1 - deltaRatio * deltaRatio);
             }
         }
 
@@ -547,7 +547,7 @@ function onBalloonImgLoad(data: BalloonImgData, that: HTMLImageElement) {
     const material = new THREE.MeshBasicMaterial({
         map: texture,
         transparent: true,
-        opacity: balloonAlphaMax
+        opacity: BALLOON_ALPHA_MAX
     });
 
     if (data.character.balloonModel)

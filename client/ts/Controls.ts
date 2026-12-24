@@ -1,9 +1,9 @@
 import { view } from './View.js';
 import { Network } from './Network.js';
 
-const characterActions = ['jump', 'left', 'forward', 'right', 'back'];
+const CHARACTER_ACTIONS = ['jump', 'left', 'forward', 'right', 'back'];
 
-const cameraActions = ['zoomOut', 'zoomIn'];
+const CAMERA_ACTIONS = ['zoomOut', 'zoomIn'];
 
 export const Controls = {
     init() {
@@ -54,16 +54,16 @@ function switchAction(event: { key: string; }, on: boolean) {
 
     const action = keyToAction(event.key);
     if (action) {
-        for (let i in characterActions) {
-            if (action == characterActions[i]) {
+        for (let i in CHARACTER_ACTIONS) {
+            if (action == CHARACTER_ACTIONS[i]) {
                 // wait for server agreement before moving
                 // Scene.player.currentActions[action] = on;
                 sendActionMessage(action, on);
                 break;
             }
         }
-        for (let i in cameraActions) {
-            if (action == cameraActions[i]) {
+        for (let i in CAMERA_ACTIONS) {
+            if (action == CAMERA_ACTIONS[i]) {
                 view.camera!.currentActions[action] = on;
                 break;
             }
