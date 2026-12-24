@@ -17,6 +17,15 @@ export type SceneSnapshot = {
   player: PlayerSnapshot | null;
 };
 
+export type CharacterPosition = { theta: number; phi: number };
+
+// angle between two positions on the planet sphere
+export function angularDistance(a: CharacterPosition, b: CharacterPosition) {
+  const dot = Math.sin(a.theta) * Math.sin(b.theta) * Math.cos(a.phi - b.phi)
+    + Math.cos(a.theta) * Math.cos(b.theta);
+  return Math.acos(Math.min(1, Math.max(-1, dot)));
+}
+
 export type BlockNode = {
   subBlocks: { [index: number]: BlockNode | undefined };
   name: string;
@@ -38,7 +47,7 @@ export type ClientScene = {
     balloonText: string;
     balloonModel: unknown;
   } | null;
-  objects: Record<string, unknown> | null;
+  objects: Record<string, { sphericalPosition: { theta: number; phi: number } }> | null;
   planet: ClientPlanet | null;
 };
 
@@ -52,25 +61,42 @@ export type ClientGame = {
 
 export const pageErrors = new WeakMap<Page, string[]>();
 
-// Ignore server position updates so browser-side moves stick.
-export async function ignoreServerStateUpdates(page: Page) {
-  await page.addInitScript(() => {
+// Hook the page's WebSocket to count updateState messages and, when ignore is
+// set, drop them before the application's onmessage handler sees them.
+async function hookStateUpdates(page: Page, ignore: boolean) {
+  await page.addInitScript((ignoreUpdates: boolean) => {
+    const counter = { count: 0 };
+    (window as unknown as { stateUpdateCounter: typeof counter }).stateUpdateCounter = counter;
     const NativeWebSocket = window.WebSocket;
     window.WebSocket = function (url: string | URL, protocols?: string | string[]) {
       const ws = new NativeWebSocket(url, protocols);
-      Object.defineProperty(ws, 'onmessage', {
-        set(fn: ((ev: MessageEvent) => void) | null) {
-          ws.addEventListener('message', ev => {
-            if (fn && !String(ev.data).includes('"updateState"'))
-              fn(ev);
-          });
-        },
-        get() { return null; },
+      // registered before the application assigns onmessage, so it runs first
+      ws.addEventListener('message', ev => {
+        if (!String(ev.data).includes('"updateState"'))
+          return;
+        counter.count++;
+        if (ignoreUpdates)
+          ev.stopImmediatePropagation();
       });
       return ws;
     } as unknown as typeof WebSocket;
     window.WebSocket.prototype = NativeWebSocket.prototype;
-  });
+  }, ignore);
+}
+
+// Ignore server position updates so browser-side moves stick.
+export function ignoreServerStateUpdates(page: Page) {
+  return hookStateUpdates(page, true);
+}
+
+// Count updateState messages received by the page's WebSocket.
+export function countStateUpdates(page: Page) {
+  return hookStateUpdates(page, false);
+}
+
+export async function readStateUpdateCount(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    (window as unknown as { stateUpdateCounter: { count: number } }).stateUpdateCounter.count);
 }
 
 export async function readScene(page: Page): Promise<SceneSnapshot> {
@@ -92,6 +118,18 @@ export async function readScene(page: Page): Promise<SceneSnapshot> {
         hasBalloon: !!p.balloonModel,
       } : null,
     };
+  });
+}
+
+export async function readOtherCharacterPosition(page: Page): Promise<CharacterPosition | null> {
+  return page.evaluate(async () => {
+    const sceneUrl: string = '/js/scene/Scene.js';
+    const networkUrl: string = '/js/Network.js';
+    const { Scene } = await import(sceneUrl) as { Scene: ClientScene };
+    const { Network } = await import(networkUrl) as { Network: { clientId: number } };
+    const other = Object.entries(Scene.objects ?? {})
+      .find(([id]) => id !== String(Network.clientId))?.[1];
+    return other ? { theta: other.sphericalPosition.theta, phi: other.sphericalPosition.phi } : null;
   });
 }
 

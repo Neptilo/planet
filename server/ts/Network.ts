@@ -1,5 +1,5 @@
 import { Server } from './Server.js';
-import { Game } from './Game.js';
+import { Game, FRAME_DURATION } from './Game.js';
 import { Scene } from './scene/Scene.js';
 import { Character, CharacterData, CharacterActions } from './scene/Character.js';
 import type { WebSocket } from 'ws';
@@ -123,8 +123,11 @@ function onConnection(ws: WebSocket) {
     });
 }
 
+// one update per frame at most: no point sending faster than clients can render
+let lastSentState = '';
+
 function tick() {
-    setTimeout(tick, 45);
+    setTimeout(tick, FRAME_DURATION);
     updateState();
 }
 
@@ -148,11 +151,16 @@ function updateState() {
         'characterStates': characterStates
     }
 
+    const serialized = JSON.stringify(message);
+    if (serialized === lastSentState)
+        return;
+    lastSentState = serialized;
+
     const readyStates = ['connecting', 'open', 'closing', 'closed'];
     for (let i in Server.activeConnections) {
         const client = Server.activeConnections[i];
         try {
-            client.send(JSON.stringify(message));
+            client.send(serialized);
         } catch (error) {
             console.error('Client #%s %s', i, readyStates[client.readyState]);
         }

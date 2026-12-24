@@ -5,6 +5,8 @@ import { Character } from "./scene/Character.js";
 import { view } from './View.js';
 
 let slopeThreshold = 1;
+// shared by the client render loop and the server loops
+export const FRAME_DURATION = 1000 / 60;
 let lastTime = 0;
 
 export const Game = {
@@ -58,9 +60,19 @@ export const Game = {
     }
 }
 
+let frameElapsed = 0;
+let previousFrameTime = 0;
+
 function tick() {
     requestAnimationFrame(tick);
-    const timeNow = new Date().getTime();
+    const timeNow = performance.now();
+    frameElapsed += timeNow - previousFrameTime;
+    previousFrameTime = timeNow;
+    // the display may run faster than the simulation: render one frame per FRAME_DURATION
+    if (frameElapsed < FRAME_DURATION)
+        return;
+    // keep the remainder so a slightly faster display does not lose every other frame
+    frameElapsed %= FRAME_DURATION;
     if (lastTime != 0 && Scene.planet && Scene.player) {
         const deltaTime = timeNow - lastTime;
         moveObjects(deltaTime, Scene.planet);
@@ -81,7 +93,7 @@ function tick() {
         const task = Game.taskList.shift()!;
         task.handler(task.data);
     }
-    while (Game.taskList.length && new Date().getTime() - lastTime < 15) {
+    while (Game.taskList.length && performance.now() - timeNow < FRAME_DURATION) {
         const task = Game.taskList.shift()!;
         task.handler(task.data);
     }
@@ -138,8 +150,11 @@ function updateTerrain(player: Character, planet: Planet) {
 
 function applyGravity(deltaTime: number, planet: Planet) {
     const objects = Scene.objects!;
-    for (let i in objects)
-        objects[i].velocity[1] -= deltaTime * planet.gravity;
+    for (let i in objects) {
+        const object = objects[i];
+        if (object.altitude > object.groundAltitude)
+            object.velocity[1] -= deltaTime * planet.gravity;
+    }
 }
 
 function moveObject(object: Character, deltaTime: number, planet: Planet) {

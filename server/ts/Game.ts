@@ -3,6 +3,8 @@ import { Character, SphericalPosition } from './scene/Character.js';
 import { Planet } from './scene/Planet.js';
 
 const slopeThreshold = 1;
+// shared by the client render loop and the server loops
+export const FRAME_DURATION = 1000 / 60;
 let lastTime = 0;
 
 export const Game = {
@@ -47,7 +49,7 @@ export const Game = {
 }
 
 function tick() {
-    setTimeout(tick, 15);
+    setTimeout(tick, FRAME_DURATION);
     const timeNow = new Date().getTime();
     if (lastTime != 0 && Scene.planet) {
         const deltaTime = timeNow - lastTime;
@@ -98,7 +100,9 @@ function moveObjects(deltaTime: number, planet: Planet) {
 function applyGravity(deltaTime: number, planet: Planet) {
     const characters = Scene.characters;
     for (let i in characters) {
-        characters[i].velocity[1] -= deltaTime * planet.gravity;
+        const character = characters[i];
+        if (character.altitude > character.groundAltitude)
+            character.velocity[1] -= deltaTime * planet.gravity;
     }
 }
 

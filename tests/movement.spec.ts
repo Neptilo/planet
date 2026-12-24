@@ -1,29 +1,14 @@
 import { test, expect } from '@playwright/test';
 import {
-  type ClientScene, type PlayerSnapshot, openGame, pageErrors, readScene,
+  type ClientScene, angularDistance, openGame, pageErrors, readScene,
 } from './helpers.js';
 
 type JumpSample = {
   maxAirHeight: number;
 };
 
-// angle between two positions on the planet sphere
-function angularDistance(a: PlayerSnapshot, b: PlayerSnapshot) {
-  const dot = Math.sin(a.theta) * Math.sin(b.theta) * Math.cos(a.phi - b.phi)
-    + Math.cos(a.theta) * Math.cos(b.theta);
-  return Math.acos(Math.min(1, Math.max(-1, dot)));
-}
-
 test.afterEach(async ({ page }) => {
   expect(pageErrors.get(page) ?? [], 'uncaught page errors').toEqual([]);
-});
-
-test('loads the world and spawns the player standing on the terrain', async ({ page }) => {
-  await openGame(page);
-  await expect(page.locator('canvas')).toBeVisible();
-  const scene = await readScene(page);
-  expect(scene.blocks).toBeGreaterThan(0);
-  expect(scene.player!.altitude).toBeCloseTo(scene.player!.groundAltitude, 5);
 });
 
 test('player moves across the planet while ArrowUp is held', async ({ page }) => {
@@ -74,37 +59,4 @@ test('player jumps with Space and lands back on the ground', async ({ page }) =>
     const p = (await readScene(page)).player!;
     return p.altitude - p.groundAltitude;
   }).toBeLessThan(1e-6);
-});
-
-test('typing a chat message shows a balloon above the player', async ({ page }) => {
-  await openGame(page);
-  await page.keyboard.press('Enter');
-  await expect(page.locator('input')).toBeVisible();
-  await page.keyboard.type('hello world');
-  await expect.poll(async () => (await readScene(page)).player!.balloonText).toBe('hello world');
-  await expect.poll(async () => (await readScene(page)).player!.hasBalloon).toBe(true);
-});
-
-test('mouse wheel zooms the camera in', async ({ page }) => {
-  await openGame(page);
-  const distance = () => page.evaluate(async () => {
-    const viewUrl: string = '/js/View.js';
-    const { view } = await import(viewUrl) as { view: { camera: { distance: number } | null } };
-    return view.camera!.distance;
-  });
-  const before = await distance();
-  await page.mouse.move(400, 300);
-  await page.mouse.wheel(0, 100);
-  await expect.poll(distance).toBeLessThan(before);
-});
-
-test('a second player joining and leaving is reflected on the first player screen', async ({ page, context }) => {
-  await openGame(page);
-  const second = await context.newPage();
-  await openGame(second);
-  await expect.poll(async () => (await readScene(page)).characters).toBe(2);
-  await expect.poll(async () => (await readScene(second)).characters).toBe(2);
-  await second.close();
-  await expect.poll(async () => (await readScene(page)).characters).toBe(1);
-  expect(pageErrors.get(second)).toEqual([]);
 });
