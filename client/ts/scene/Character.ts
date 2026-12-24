@@ -24,7 +24,7 @@ export class Character {
     balloonText = '';
 
     // view
-    model: THREE.Mesh;
+    model: THREE.Mesh | null = null;
     balloonModel: THREE.Mesh | null = null;
 
     constructor(data: CharacterData) {
@@ -32,8 +32,18 @@ export class Character {
         this.sphericalPosition = data.sphericalPosition;
         this.altitude = data.altitude;
         this.groundAltitude = this.altitude;
+    }
 
-        this.model = view.addCharacter(this.size.width, this.size.height);
+    attachView() {
+        this.model ??= view.addCharacter(this.size.width, this.size.height);
+    }
+
+    detachView() {
+        if (!this.model)
+            return;
+        disposeObject(this.model);
+        this.model = null;
+        this.balloonModel = null;
     }
 
     updateBalloon(text: string | boolean) {

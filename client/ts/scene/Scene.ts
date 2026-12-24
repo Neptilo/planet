@@ -4,7 +4,6 @@ import { Network } from '../Network.js';
 import { SphericalPosition } from '../Geom.js';
 import { Planet } from './Planet.js';
 import { Character } from './Character.js';
-import { disposeObject } from '../dispose.js';
 
 export type CharacterData = {
     bearing: number;
@@ -33,30 +32,37 @@ export type BlockData = {
 
 export const Scene = {
     planet: null as Planet | null,
-    objects: null as { [characterId: string]: Character } | null,
+    objects: {} as { [characterId: string]: Character },
     player: null as Character | null,
 
     init() {
-        Scene.planet = new Planet; // will in turn call makeWorld asynchronously
-    },
-
-    createCharacter(characterId: string, characterData: CharacterData) {
-        Scene.objects![characterId] = new Character(characterData);
-    },
-
-    removeCharacter(characterId: string) {
-        const character = Scene.objects![characterId];
-        disposeObject(character.model);
-        delete Scene.objects![characterId];
-    },
-
-    makeWorld() {
+        // scene data is built before the view is set up
         Scene.objects = {};
         for (let i in Network.characters)
             Scene.createCharacter(i, Network.characters[i]);
         Network.characters = null; // We won't need it anymore.
 
         Scene.player = Scene.objects[String(Network.clientId)];
+        Scene.planet = new Planet; // will in turn call makeWorld asynchronously
+    },
+
+    createCharacter(characterId: string, characterData: CharacterData) {
+        const character = new Character(characterData);
+        Scene.objects[characterId] = character;
+        if (view.ready)
+            character.attachView();
+    },
+
+    removeCharacter(characterId: string) {
+        const character = Scene.objects[characterId];
+        if (!character)
+            return;
+        character.detachView();
+        delete Scene.objects[characterId];
+    },
+
+    // called once the planet altitude map is loaded: the view exists from here on
+    makeWorld() {
         const player = Scene.player!;
 
         // calling getSquareUvFromSphericalPosition because the square uvs have not been
@@ -65,8 +71,10 @@ export const Scene = {
         const squareUv = Game.getSquareUvFromSphericalPosition(
             sphericalPosition.theta, sphericalPosition.phi, Scene.planet!);
         Scene.planet!.updateTerrain(squareUv.uv, squareUv.square);
-        if (view.onPlayerSetup)
-            view.onPlayerSetup(player);
+        // attach the scene data built before the view was set up
+        for (let i in Scene.objects)
+            Scene.objects[i].attachView();
+        view.onPlayerSetup(player);
         Game.init();
     },
 

@@ -10,6 +10,8 @@
   How the suite runs and is split, server-owned state and `updateState` filtering, terrain task waiting, stale server pitfall, jump timing, built-JS requirement.
 - [game_loop.md](game_loop.md) — **Game loop and state broadcast**
   Frame pacing shared across client and server copies, why idle clients receive no `updateState`, why gravity skips grounded characters.
+- [scene_view.md](scene_view.md) — **Scene data and view**
+  Updates land before the view exists: `Character.model` is null until setup, `view.ready` gates the view.
 - [work_queue.md](work_queue.md) — **Open work (backlog)**
   Where open tasks live (GitHub issues) and the one-liner to list them.
 

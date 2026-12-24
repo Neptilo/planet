@@ -90,6 +90,8 @@ export interface View extends TreeView {
     camera: PlayerCamera | null;
     canvas: HTMLCanvasElement | null;
     renderer: THREE.WebGLRenderer | null;
+    // true once the view holds the scene data: scene updates reach the view from then on
+    ready: boolean;
 
     init(container?: HTMLElement): void;
     onPlayerSetup(player: Character): void;
@@ -104,6 +106,7 @@ export class UserView implements View {
     camera: PlayerCamera | null = null;
     canvas: HTMLCanvasElement | null = null;
     renderer: THREE.WebGLRenderer | null = null;
+    ready = false;
     scene!: THREE.Scene;
     pivot!: THREE.Object3D;
     sun!: THREE.DirectionalLight;
@@ -208,9 +211,12 @@ export class UserView implements View {
     }
 
     onPlayerSetup(player: Character) {
+        if (!player.model)
+            return;
         player.model.add(this.pivot);
         this.pivot.position.y = player.eyeAltitude - player.size.height / 2;
         this.sun.target = player.model;
+        this.ready = true;
     }
 
     // sqrUvBounds = [uMin, vMin, uMax, vMax]
@@ -422,37 +428,43 @@ export class UserView implements View {
 
     update() {
         const player = Scene.player!;
-        for (let i in Scene.objects!) {
-            const character = Scene.objects![i];
+        if (!player?.model)
+            return;
+        const playerModel = player.model;
+        for (let i in Scene.objects) {
+            const character = Scene.objects[i];
+            const model = character.model;
+            if (!model)
+                continue;
 
             // +.5 for each coordinate because of the way of constructing the planet
             // should be removed afterwards
-            character.model.position.x =
+            model.position.x =
                 (Scene.planet!.radius + character.altitude + .5) *
                 Math.sin(character.sphericalPosition.theta) *
                 Math.sin(character.sphericalPosition.phi);
-            character.model.position.y =
+            model.position.y =
                 -(Scene.planet!.radius + character.altitude + .5) *
                 Math.sin(character.sphericalPosition.theta) *
                 Math.cos(character.sphericalPosition.phi);
-            character.model.position.z =
+            model.position.z =
                 (Scene.planet!.radius + character.altitude + .5)
                 * Math.cos(character.sphericalPosition.theta);
 
             // +PI/2 because of the way the plane is created
-            character.model.rotation.z = character.sphericalPosition.phi;
-            character.model.rotation.x = character.sphericalPosition.theta + Math.PI / 2;
-            character.model.rotation.y = -character.bearing;
+            model.rotation.z = character.sphericalPosition.phi;
+            model.rotation.x = character.sphericalPosition.theta + Math.PI / 2;
+            model.rotation.y = -character.bearing;
 
             character.updateBalloon(character.currentActions['talk']);
             if (character.balloonModel) {
                 character.balloonModel.rotation.y =
-                    player.model.rotation.y - character.model.rotation.y;
+                    playerModel.rotation.y - model.rotation.y;
                 character.balloonModel.rotation.x = this.pivot.rotation.x;
 
                 // calculate distance between character and player
                 const charDist =
-                    character.model.position.distanceTo(player.model.position);
+                    model.position.distanceTo(playerModel.position);
 
                 // distance value for which the maximum alpha is reached
                 const dDef = PlayerCamera.defaultDistance;
@@ -470,9 +482,9 @@ export class UserView implements View {
             }
         }
 
-        this.sun.position.x = player.model.position.x + 4;
-        this.sun.position.y = player.model.position.y;
-        this.sun.position.z = player.model.position.z;
+        this.sun.position.x = playerModel.position.x + 4;
+        this.sun.position.y = playerModel.position.y;
+        this.sun.position.z = playerModel.position.z;
 
         const camera = this.camera!;
         camera.applyActions();
@@ -559,5 +571,6 @@ function onBalloonImgLoad(data: BalloonImgData, that: HTMLImageElement) {
     balloonScale.x = balloonScale.y = balloonScale.z = 0.12;
     data.character.balloonModel.position.y = 0.5 + 0.3 * balloonScale.x;
 
-    data.character.model.add(data.character.balloonModel);
+    if (data.character.model)
+        data.character.model.add(data.character.balloonModel);
 }

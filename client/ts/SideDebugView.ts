@@ -22,6 +22,14 @@ export class SideDebugView implements View {
         return this.userView.renderer;
     }
 
+    get ready() {
+        return this.userView.ready;
+    }
+
+    set ready(ready: boolean) {
+        this.userView.ready = ready;
+    }
+
     init() {
         const userContainer = document.createElement('div');
         const debugContainer = document.createElement('div');

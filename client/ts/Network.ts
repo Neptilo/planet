@@ -41,29 +41,23 @@ function onMessage(evt: { data: string; }) {
             Scene.init(); // populate scene with objects
             break;
         case 'putNewCharacter':
-            if (Scene.objects != undefined)
-                Scene.createCharacter(m.characterId, m.characterData);
-            else
-                console.warn('Tried to add a new character while scene was not fully loaded')
+            Scene.createCharacter(m.characterId, m.characterData);
             break;
         case 'removeCharacter':
-            if (Scene.objects != undefined)
-                Scene.removeCharacter(m.characterId);
-            else
-                console.warn('Tried to remove a character while scene was not fully loaded')
+            Scene.removeCharacter(m.characterId);
             break;
         case 'updateState':
-            if (Scene.objects != undefined) {
-                for (let i in m.characterStates) {
-                    const character = Scene.objects[i];
-                    const state = m.characterStates[i];
-                    character.bearing = state.bearing;
-                    character.sphericalPosition = state.sphericalPosition;
-                    character.altitude = state.altitude;
-                    character.groundAltitude = state.groundAltitude;
-                    character.velocity = state.velocity;
-                    character.currentActions = state.currentActions;
-                }
+            for (let i in m.characterStates) {
+                const character = Scene.objects[i];
+                if (!character)
+                    continue;
+                const state = m.characterStates[i];
+                character.bearing = state.bearing;
+                character.sphericalPosition = state.sphericalPosition;
+                character.altitude = state.altitude;
+                character.groundAltitude = state.groundAltitude;
+                character.velocity = state.velocity;
+                character.currentActions = state.currentActions;
             }
             break;
         default:
