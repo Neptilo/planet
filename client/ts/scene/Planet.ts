@@ -46,7 +46,7 @@ export class Planet {
     blockUnloadDistance = 5; // must be at least 2 more than blockLoadDistance
     blocks: { [id: number]: Node; } = {};
     terrainVisitor: TerrainVisitor = new TerrainVisitor(this);
-    material: THREE.MeshBasicMaterial;
+    material: THREE.MeshLambertMaterial;
     altitudeMap: Table = { width: 0, height: 0, data: [] };
 
     constructor() {
@@ -61,7 +61,9 @@ export class Planet {
 
         // view: material
         const diffuseTexture = new THREE.TextureLoader().load("img/map.png");
-        this.material = new THREE.MeshBasicMaterial({ map: diffuseTexture });
+        this.material = new THREE.MeshLambertMaterial({ map: diffuseTexture });
+        // the renderer tone-maps the sky's HDR output; the map's flat colours stay as authored
+        this.material.toneMapped = false;
     }
 
     setAltitudeMap(img: HTMLImageElement) {

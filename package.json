@@ -15,7 +15,7 @@
   "type": "module",
   "main": "server/main.js",
   "scripts": {
-    "build:client": "npx tsc -p client/tsconfig.json && cp node_modules/three/build/three.module.js client/js/",
+    "build:client": "npx tsc -p client/tsconfig.json && cp node_modules/three/build/three.module.js node_modules/three/examples/jsm/objects/Sky.js client/js/",
     "build:server": "npx tsc -p server/tsconfig.json",
     "build": "npm run build:client && npm run build:server",
     "server": "node server/js/main.js",

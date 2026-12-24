@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { Game } from './Game.js';
 import { Scene, Node } from './scene/Scene.js';
 import { Character } from './scene/Character.js';
@@ -16,6 +17,13 @@ type BalloonImgData = {
 const RESOLUTION = 1;
 const BALLOON_ALPHA_MAX = 0.75;
 const BLOCK_SEGMENTS = 8; // must be even for a proper block stitching
+// the sky shader reads its direction from the world position around the origin,
+// so the dome is huge enough for the camera's offset from the origin to be negligible
+const SKY_SCALE = 450000;
+// exposure three's Sky example uses: the shader's HDR output is far above 1 at noon
+const SKY_EXPOSURE = 0.5;
+// fixed world-space direction the sunlight comes from: one hemisphere is lit, the other is night
+const SUN_DIRECTION = new THREE.Vector3(1, 0.25, 0.3).normalize();
 
 // create a renderer sized to the container, append its canvas, and keep the
 // renderer size and the camera aspect following the container on resize
@@ -111,6 +119,7 @@ export class UserView implements View {
     pivot!: THREE.Object3D;
     sun!: THREE.DirectionalLight;
     ambient!: THREE.AmbientLight;
+    sky!: Sky;
     blockFaceBuffers: THREE.Uint16BufferAttribute[][] = [];
     nodeToMeshMap = new Map<string, THREE.Mesh>();
 
@@ -147,6 +156,19 @@ export class UserView implements View {
 
         this.ambient = new THREE.AmbientLight(0x000420);
         this.scene.add(this.ambient);
+
+        this.sky = new Sky();
+        this.sky.scale.setScalar(SKY_SCALE);
+        // draw the sky after the scene: its depth test then rejects the fragments the
+        // terrain covers, instead of running the scattering shader over every pixel
+        this.sky.renderOrder = 1;
+        // the sky shader outputs HDR values: tone mapping keeps the day zenith from clipping to white
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = SKY_EXPOSURE;
+        // the sun direction is constant, so the sky uniform is set once
+        const sunPosition = this.sky.material.uniforms['sunPosition'].value as THREE.Vector3;
+        sunPosition.copy(SUN_DIRECTION);
+        this.scene.add(this.sky);
 
         this.blockFaceBuffers = this.buildBlockFaceBuffers();
     }
@@ -319,6 +341,7 @@ export class UserView implements View {
         const material = new THREE.MeshPhongMaterial({ map: texture });
         material.alphaTest = .9;
         material.side = THREE.DoubleSide;
+        material.toneMapped = false;
         const model = new THREE.Mesh(geometry, material);
         model.receiveShadow = true;
         const boxGeometry = new THREE.BoxGeometry(width / 2, height, .1);
@@ -482,9 +505,13 @@ export class UserView implements View {
             }
         }
 
-        this.sun.position.x = playerModel.position.x + 4;
-        this.sun.position.y = playerModel.position.y;
-        this.sun.position.z = playerModel.position.z;
+        // the sun keeps one fixed direction in world space: the light is placed relative
+        // to the player so its shadow camera stays on them, while its direction stays global
+        this.sun.position.copy(playerModel.position).addScaledVector(SUN_DIRECTION, 4);
+
+        // the sky's horizon uses the player's outward radial as its up vector
+        const up = this.sky.material.uniforms['up'].value as THREE.Vector3;
+        up.copy(playerModel.position).normalize();
 
         const camera = this.camera!;
         camera.applyActions();
@@ -559,7 +586,8 @@ function onBalloonImgLoad(data: BalloonImgData, that: HTMLImageElement) {
     const material = new THREE.MeshBasicMaterial({
         map: texture,
         transparent: true,
-        opacity: BALLOON_ALPHA_MAX
+        opacity: BALLOON_ALPHA_MAX,
+        toneMapped: false
     });
 
     if (data.character.balloonModel)

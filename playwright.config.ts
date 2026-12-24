@@ -10,6 +10,9 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1',
     trace: 'retain-on-failure',
+    // headless Chromium renders WebGL in software (SwiftShader), where the sky shader
+    // drops the frame rate far enough to break the timing-sensitive tests
+    headless: false,
   },
   webServer: {
     command: 'npm run build && node server/js/main.js',
