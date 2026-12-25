@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
-import { Game } from './Game.js';
+import { Game, FRAME_RATE } from './Game.js';
 import { Scene, Node } from './scene/Scene.js';
 import { Character } from './scene/Character.js';
 import { Planet } from './scene/Planet.js';
 import { disposeObject } from './dispose.js';
+import { Water } from './Water.js';
 
 type BalloonImgData = {
     canvas: HTMLCanvasElement;
@@ -122,6 +123,7 @@ export class UserView implements View {
     sky!: Sky;
     blockFaceBuffers: THREE.Uint16BufferAttribute[][] = [];
     nodeToMeshMap = new Map<string, THREE.Mesh>();
+    water: Water | null = null;
 
     init(container?: HTMLElement) {
         if (!container)
@@ -171,6 +173,7 @@ export class UserView implements View {
         this.scene.add(this.sky);
 
         this.blockFaceBuffers = this.buildBlockFaceBuffers();
+        this.water = new Water(this.scene, SUN_DIRECTION, BLOCK_SEGMENTS);
     }
 
     // 9 face buffers with different combinations of special borders.
@@ -257,6 +260,7 @@ export class UserView implements View {
         const positions: number[] = [];
         const uvs: number[] = [];
         const debug = false;
+        let minAltitude = Infinity;
         for (let iVert = 0; iVert <= segments; iVert++) {
             let uSquare = sqrUvBounds[0] + uExtent * iVert / segments;
             const u = 2 * uSquare - 1;
@@ -267,6 +271,7 @@ export class UserView implements View {
                 const v = 2 * vSquare - 1;
                 const altitude = Game.getAltitudeFromUv(
                     [uSquare, vSquare], [square[0], square[1]], planet);
+                minAltitude = Math.min(minAltitude, altitude);
                 const fac = (planet.radius + altitude) / Math.sqrt(1 + u * u + v * v);
                 const coords = [fac * u, fac * v, fac];
                 const vtx = planet.getUnorientedCoordinates(coords, square);
@@ -300,6 +305,12 @@ export class UserView implements View {
         model.castShadow = true;
         model.name = name;
         this.nodeToMeshMap.set(name, model);
+
+        // water tile: its geometry matches the terrain block's grid and bounds, so it
+        // stitches with neighbouring tiles and clips against the terrain at the shore.
+        // Dry blocks (all samples at or above sea level) get no water mesh.
+        if (minAltitude < planet.seaLevel)
+            this.water!.makeTile(square, sqrUvBounds, planet, name, this.blockFaceBuffers[1][1]);
     }
 
     addBlock(block: Node) {
@@ -309,6 +320,7 @@ export class UserView implements View {
             return;
         }
         this.scene.add(mesh);
+        this.water!.show(block.name);
     }
 
     updateBlockFaceBuffer(block: Node) {
@@ -325,6 +337,9 @@ export class UserView implements View {
 
         // normals depend on the triangles
         geometry.computeVertexNormals();
+
+        // the water tile keeps the same face buffer so it stitches with its neighbors
+        this.water!.setFaceBuffer(block.name, this.blockFaceBuffers[fbi[0]][fbi[1]]);
     }
 
     addCharacter(width: number, height: number) {
@@ -423,6 +438,7 @@ export class UserView implements View {
         const mesh = this.nodeToMeshMap.get(node.name);
         if (mesh)
             this.removeModel(mesh);
+        this.water!.hide(node.name);
     }
 
     remove(node: Node) {
@@ -435,6 +451,7 @@ export class UserView implements View {
             mesh.geometry.dispose();
         }
         this.nodeToMeshMap.delete(node.name);
+        this.water!.remove(node.name);
     }
 
     removeModel(model: THREE.Object3D) {
@@ -516,6 +533,8 @@ export class UserView implements View {
         const camera = this.camera!;
         camera.applyActions();
         camera.position.z = camera.distance;
+
+        this.water!.update(1 / FRAME_RATE); // Water.update takes seconds
 
         this.renderer!.render(this.scene, camera);
     }

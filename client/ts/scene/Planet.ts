@@ -8,6 +8,7 @@ type Table = { width: number; height: number; data: number[]; };
 
 export class Planet {
     radius = 100;
+    seaLevel = 0;
     minAltitude = -2.5;
     maxAltitude = 2.5;
     gravity = .0001;

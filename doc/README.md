@@ -4,6 +4,8 @@
   Non-obvious constraints: why `@types/three` is pinned, view interfaces (`TreeView`/`View`) and composition, shared index attributes, resource disposal and shared block material, character plane UV order, Sky dome and tone mapping, fixed sun direction.
 - [typecheck.md](typecheck.md) — **Type-checking and building the TypeScript sources (strict mode)**
   Commands to type-check without emitting, build, count errors compactly, and find untyped escapes.
+- [water.md](water.md) — **Water surface (sea level)**
+  Transparent water tiles mirroring the terrain block tree at `Planet.seaLevel`, dry-block skip, shore depth clipping, shared shader material with a normal map and vertex waves.
 - [terrain.md](terrain.md) — **Terrain blocks: refinement and unloading**
   How `updateTerrain` loads/unloads blocks and why a far node must still visit its children to unrefine (issue #19).
 - [tests.md](tests.md) — **End-to-end tests (Playwright)**

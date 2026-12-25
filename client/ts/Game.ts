@@ -6,7 +6,8 @@ import { view } from './View.js';
 
 const SLOPE_THRESHOLD = 1;
 // shared by the client render loop and the server loops
-export const FRAME_DURATION = 1000 / 60;
+export const FRAME_RATE = 60; // frames per second
+export const FRAME_DURATION = 1000 / FRAME_RATE; // milliseconds
 let lastTime = 0;
 
 export const Game = {
