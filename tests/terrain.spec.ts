@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   type BlockNode, type ClientGame, type ClientPlanet, type ClientScene, type ClientView,
-  ignoreServerStateUpdates, openGame, pageErrors,
+  ignoreServerStateUpdates, movePlayerTo, openGame, pageErrors, waitForTerrainTasks,
 } from './helpers.js';
 
 test.afterEach(async ({ page }) => {
@@ -72,26 +72,6 @@ async function readGeometryCount(page: Page): Promise<number> {
     const { view } = await import(viewUrl) as { view: ClientView };
     return view.renderer!.info.memory.geometries;
   });
-}
-
-async function waitForTerrainTasks(page: Page) {
-  await expect.poll(() => page.evaluate(async () => {
-    const gameUrl: string = '/js/Game.js';
-    const { Game } = await import(gameUrl) as { Game: ClientGame };
-    return Game.taskList.length;
-  }), { timeout: 20_000 }).toBe(0);
-  // let the frame that follows the last task render its new blocks
-  await page.waitForTimeout(2000);
-}
-
-async function movePlayerTo(page: Page, theta: number, phi: number) {
-  await page.evaluate(async ({ theta, phi }) => {
-    const sceneUrl: string = '/js/scene/Scene.js';
-    const { Scene } = await import(sceneUrl) as { Scene: ClientScene };
-    Scene.player!.sphericalPosition.theta = theta;
-    Scene.player!.sphericalPosition.phi = phi;
-  }, { theta, phi });
-  await waitForTerrainTasks(page);
 }
 
 test('terrain blocks far from the player are not left refined', async ({ page }) => {

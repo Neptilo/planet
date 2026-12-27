@@ -26,8 +26,9 @@ export const Server = {
             console.error(err);
         });
 
-        httpApp.listen(80, () => {
-            console.info('HTTP app listening on port 80');
+        const httpPort = Number(process.env.PORT) || 80;
+        httpApp.listen(httpPort, () => {
+            console.info('HTTP app listening on port ' + httpPort);
         });
 
         wsApp = enableWs(express()).app;

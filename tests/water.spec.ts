@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
-  type ClientGame, type ClientScene, ignoreServerStateUpdates, openGame, pageErrors,
+  type ClientScene, ignoreServerStateUpdates, movePlayerTo, openGame, pageErrors,
 } from './helpers.js';
 
 test.afterEach(async ({ page }) => {
@@ -11,26 +11,6 @@ test.afterEach(async ({ page }) => {
 const WET_BLOCK = { id: 366, theta: 1.8786834183668883, phi: 2.1293956421384594 };
 // [2, 2] on square [0, 0] (id 18) is entirely above sea level
 const DRY_BLOCK = { id: 18, theta: 1.9084716342146686, phi: 0.3587706702705722 };
-
-async function waitForTerrainTasks(page: Page) {
-  await expect.poll(() => page.evaluate(async () => {
-    const gameUrl: string = '/js/Game.js';
-    const { Game } = await import(gameUrl) as { Game: ClientGame };
-    return Game.taskList.length;
-  }), { timeout: 20_000 }).toBe(0);
-  // let the frame that follows the last task render its new blocks
-  await page.waitForTimeout(2000);
-}
-
-async function movePlayerTo(page: Page, theta: number, phi: number) {
-  await page.evaluate(async ({ theta, phi }) => {
-    const sceneUrl: string = '/js/scene/Scene.js';
-    const { Scene } = await import(sceneUrl) as { Scene: ClientScene };
-    Scene.player!.sphericalPosition.theta = theta;
-    Scene.player!.sphericalPosition.phi = phi;
-  }, { theta, phi });
-  await waitForTerrainTasks(page);
-}
 
 type WaterMeshInfo = { name: string; shown: boolean };
 

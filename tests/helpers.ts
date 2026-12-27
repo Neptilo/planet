@@ -32,6 +32,7 @@ export type BlockNode = {
 };
 
 export type ClientPlanet = {
+  radius: number;
   blocksPerSide: number;
   blocks: { [id: number]: BlockNode };
   terrainVisitor: { loadDist: number; unloadOffset: number; depthMax: number };
@@ -143,4 +144,24 @@ export async function openGame(page: Page) {
     return scene.ready && scene.blocks > 0;
   }, { timeout: 15_000 }).toBe(true);
   return page;
+}
+
+export async function waitForTerrainTasks(page: Page) {
+  await expect.poll(() => page.evaluate(async () => {
+    const gameUrl: string = '/js/Game.js';
+    const { Game } = await import(gameUrl) as { Game: ClientGame };
+    return Game.taskList.length;
+  }), { timeout: 20_000 }).toBe(0);
+  // let the frame that follows the last task render its new blocks
+  await page.waitForTimeout(2000);
+}
+
+export async function movePlayerTo(page: Page, theta: number, phi: number) {
+  await page.evaluate(async ({ theta, phi }) => {
+    const sceneUrl: string = '/js/scene/Scene.js';
+    const { Scene } = await import(sceneUrl) as { Scene: ClientScene };
+    Scene.player!.sphericalPosition.theta = theta;
+    Scene.player!.sphericalPosition.phi = phi;
+  }, { theta, phi });
+  await waitForTerrainTasks(page);
 }

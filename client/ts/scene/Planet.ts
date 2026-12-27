@@ -2,6 +2,7 @@ import { TerrainVisitor } from './TerrainVisitor.js';
 import { Scene, Node } from './Scene.js';
 import { Game } from '../Game.js';
 import { Geom } from '../Geom.js';
+import { createTerrainMaterial } from '../TerrainMaterial.js';
 import * as THREE from "three";
 
 type Table = { width: number; height: number; data: number[]; };
@@ -61,10 +62,7 @@ export class Planet {
         img.src = 'img/altitude.png';
 
         // view: material
-        const diffuseTexture = new THREE.TextureLoader().load("img/map.png");
-        this.material = new THREE.MeshLambertMaterial({ map: diffuseTexture });
-        // the renderer tone-maps the sky's HDR output; the map's flat colours stay as authored
-        this.material.toneMapped = false;
+        this.material = createTerrainMaterial(this.radius);
     }
 
     setAltitudeMap(img: HTMLImageElement) {

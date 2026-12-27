@@ -8,6 +8,8 @@
   Transparent water tiles mirroring the terrain block tree at `Planet.seaLevel`, dry-block skip, shore depth clipping, shared shader material with a normal map and vertex waves.
 - [terrain.md](terrain.md) — **Terrain blocks: refinement and unloading**
   How `updateTerrain` loads/unloads blocks and why a far node must still visit its children to unrefine (issue #19).
+- [terrain_textures.md](terrain_textures.md) — **Terrain textures (#22)**
+  Palette colour → terrain type, CC0 sources, radius-scaled tiling, two-type blending, variants per type, shader pitfalls.
 - [tests.md](tests.md) — **End-to-end tests (Playwright)**
   How the suite runs and is split, rerun only the relevant specs, headed run for the real GPU, server-owned state and `updateState` filtering, terrain task waiting, stale server pitfall, jump timing, built-JS requirement.
 - [game_loop.md](game_loop.md) — **Game loop and state broadcast**
