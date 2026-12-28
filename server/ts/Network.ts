@@ -3,6 +3,7 @@ import { Game, FRAME_DURATION } from './Game.js';
 import { Scene } from './scene/Scene.js';
 import { Character, CharacterData, CharacterActions } from './scene/Character.js';
 import type { WebSocket } from 'ws';
+import { DEBUG } from './Debug.js';
 
 export type CharacterState = CharacterData & {
     groundAltitude: number;
@@ -68,13 +69,15 @@ function onConnection(ws: WebSocket) {
         characters?: { [clientId: string]: Character };
         characterId?: number;
         characterData?: CharacterData;
+        debug?: boolean;
     };
 
     // tell new client about the configuration of the world
     message = {
         'action': 'acceptConnection',
         'clientId': Server.clientNumber,
-        'characters': Scene.characters
+        'characters': Scene.characters,
+        'debug': DEBUG
     }
     ws.send(JSON.stringify(message));
 

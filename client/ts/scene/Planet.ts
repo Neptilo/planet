@@ -4,14 +4,21 @@ import { Game } from '../Game.js';
 import { Geom } from '../Geom.js';
 import { createTerrainMaterial } from '../TerrainMaterial.js';
 import * as THREE from "three";
+import { Debug } from '../Debug.js';
 
 type Table = { width: number; height: number; data: number[]; };
 
+// planet radius
+const DEBUG_RADIUS = 100;
+const RELEASE_RADIUS = 300;
+// altitude range as a fraction of the planet radius
+const ALTITUDE_RATIO = .025;
+
 export class Planet {
-    radius = 100;
+    radius = Debug.enabled ? DEBUG_RADIUS : RELEASE_RADIUS;
     seaLevel = 0;
-    minAltitude = -2.5;
-    maxAltitude = 2.5;
+    minAltitude = -ALTITUDE_RATIO * this.radius;
+    maxAltitude = ALTITUDE_RATIO * this.radius;
     gravity = .0001;
     blocksPerSide = 8; // The number of blocks in a square is the square of this.
 
@@ -59,7 +66,7 @@ export class Planet {
             planet.setAltitudeMap(img);
             Scene.makeWorld(); // populate scene with objects and update terrain
         };
-        img.src = 'img/altitude.png';
+        img.src = Debug.enabled ? 'img/altitude_debug.png' : 'img/altitude.png';
 
         // view: material
         this.material = createTerrainMaterial(this.radius);

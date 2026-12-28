@@ -1,6 +1,6 @@
 # Open work (backlog)
 
-There is no local task file: open work lives in the GitHub issues of `Neptilo/planet` (labels `bug`, `enhancement`, `task`). List them with titles and labels:
+Some open work lives in the GitHub issues of `Neptilo/planet` (labels `bug`, `enhancement`, `task`); some are listed at the bottom of this file. List the issues with titles and labels:
 
 ```
 gh issue list --repo Neptilo/planet --state open --limit 50
@@ -14,3 +14,7 @@ for i in json.load(sys.stdin): print(i['number'], '|', i['title'], '|', ','.join
 ```
 
 Single issue with comments: `curl -s "https://api.github.com/repos/Neptilo/planet/issues/<n>"` and `.../issues/<n>/comments`.
+
+## Local tasks
+
+- Factor code used in both server and client into a common folder.

@@ -20,4 +20,4 @@ is called each frame from `UserView.update`.
   normal scrolling and the vertex wave, with no geometry or lifecycle involved — Gerstner waves
   could be added there without touching tiles.
 - Characters walk on the sea bed; the water surface has no collision and the character can be under it.
-- Tests: `tests/water.spec.ts`; see [tests.md](tests.md). A wet or dry block for a test is found from `client/img/altitude.png`: its red channel maps `minAltitude`–`maxAltitude` across 0–255 (sea level is 127.5), `getSquareUvFromSphericalPosition` gives the square and UV, `Game.getAltitudeFromUv` samples the 9×9 vertex grid of a candidate block.
+- Tests: `tests/water.spec.ts`; see [tests.md](tests.md). A wet or dry block for a test is found from the altitude map's red channel (`minAltitude`–`maxAltitude` across 0–255): `Game.getSquareUvFromSphericalPosition` gives the square and UV, `Game.getAltitudeFromUv` samples the 9×9 vertex grid of a candidate block. Map files and planet scales: see [map_assets.md](map_assets.md).

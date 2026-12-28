@@ -1,41 +1,40 @@
-var Canvas = require('canvas');
-var fs = require('fs');
+// Inverse of make_seamless_map.js: crop the six squares back out of a seamless
+// map (width = 3*S + 1, height = 2*S + 2, S a power of two) into a plain 3x2
+// cube-side map (width = 3*S, height = 2*S).
+// Usage: node tools/retrieve_orig_map.js [in.png] [out.png]
+import { createCanvas } from 'canvas';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { drawImage, isPowerOfTwo } from './map_image.js';
 
-function onReadFile(err, data) {
-	if (err) throw err;
-	var img = new Canvas.Image;
-	img.src = data;
-	var origCanvas = new Canvas(img.width, img.height);
-	var origCtx = origCanvas.getContext('2d');
-	origCtx.drawImage(img, 0, 0);
+const toolsDir = path.dirname(fileURLToPath(import.meta.url));
+const inPath = process.argv[2] ?? path.join(toolsDir, 'in.png');
+const outPath = process.argv[3] ?? path.join(toolsDir, 'out.png');
 
-	var newCanvas = new Canvas(img.width-1, img.height-2);
-	var newCtx = newCanvas.getContext('2d');
-	var squareWidth = (img.width-1)/3;
-	var squareHeight = (img.height-2)/2;
-	var square;
+function retrieveOrig(origCtx, width, height) {
+	const W = (width - 1) / 3;
+	const H = (height - 2) / 2;
+	if (!Number.isInteger(W) || width - 1 !== 3 * W || height - 2 !== 2 * H
+		|| !isPowerOfTwo(W)) {
+		throw new Error(
+			`Input must be a seamless 3x2 map (3S+1 x 2S+2, S a power of two), got ${width}x${height}`);
+	}
+	const newCtx = createCanvas(width - 1, height - 2).getContext('2d');
+	const copy = (sx, sy, sw, sh, dx, dy) =>
+		newCtx.putImageData(origCtx.getImageData(sx, sy, sw, sh), dx, dy);
 
 	// copy original squares
-	square = origCtx.getImageData(0, 0, squareWidth, squareHeight);
-	newCtx.putImageData(square, 0, 0);
-	square = origCtx.getImageData(squareWidth, 0, squareWidth, squareHeight);
-	newCtx.putImageData(square, squareWidth, 0);
-	square = origCtx.getImageData(2*squareWidth, 1, squareWidth, squareHeight);
-	newCtx.putImageData(square, 2*squareWidth, 0);
-	square = origCtx.getImageData(0, squareHeight+2, squareWidth, squareHeight);
-	newCtx.putImageData(square, 0, squareHeight);
-	square = origCtx.getImageData(squareWidth, squareHeight+1, squareWidth, squareHeight);
-	newCtx.putImageData(square, squareWidth, squareHeight);
-	square = origCtx.getImageData(2*squareWidth, squareHeight+1, squareWidth, squareHeight);
-	newCtx.putImageData(square, 2*squareWidth, squareHeight);
-	square = null;
-
-	var out = fs.createWriteStream(__dirname + '/out.png');
-	var stream = newCanvas.pngStream();
-
-	stream.on('data', function(chunk){
-		out.write(chunk);
-	});
+	copy(0, 0, W, H, 0, 0);
+	copy(W, 0, W, H, W, 0);
+	copy(2 * W, 1, W, H, 2 * W, 0);
+	copy(0, H + 2, W, H, 0, H);
+	copy(W, H + 1, W, H, W, H);
+	copy(2 * W, H + 1, W, H, 2 * W, H);
+	return newCtx.canvas;
 }
 
-fs.readFile(__dirname + '/in.png', onReadFile);
+const { ctx, width, height } = drawImage(inPath);
+const out = retrieveOrig(ctx, width, height);
+fs.writeFileSync(outPath, out.toBuffer('image/png'));
+console.log(`${inPath} ${width}x${height} -> ${outPath} ${out.width}x${out.height}`);

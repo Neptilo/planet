@@ -1,7 +1,8 @@
 # Terrain textures
 
 `client/ts/TerrainMaterial.ts` (`createTerrainMaterial`) builds `Planet.material` — a
-`MeshLambertMaterial` whose `onBeforeCompile` shader reads the block's colour from `img/map.png`,
+`MeshLambertMaterial` whose `onBeforeCompile` shader reads the block's colour from `img/map.png`
+(`img/map_debug.png` in debug mode; see [map_assets.md](map_assets.md)),
 maps it to a terrain type and blends that type's tileable textures. Lighting, shadows and
 `toneMapped = false` are the plain Lambert material's.
 
@@ -48,8 +49,8 @@ downloading a full-size file.
 ## Tiling and transitions
 
 - **Tiling is radius-independent**: `tilesPerSquare = π/2 · planetRadius / TILE_WORLD_SIZE` (one
-  tile = 4 world units) and the map UV scale is `(3, 2) · tilesPerSquare`, matching map.png's 3×2
-  cube-side layout. Block UVs are planet-wide, so tiles continue across block, LOD and cube-side
+  tile = 4 world units) and the map UV scale is `(3, 2) · tilesPerSquare`, matching the maps' 3×2
+  cube-side layout (see [map_assets.md](map_assets.md)). Block UVs are planet-wide, so tiles continue across block, LOD and cube-side
   seams with no per-block offset.
 - **Transitions blend their two neighbouring types**: weight
   `clamp((dMin + BLEND_BAND − d) / BLEND_BAND, 0, 1)` from the RGB distance `d` to each palette

@@ -1,14 +1,21 @@
 import Canvas from 'canvas'
 import fs from 'fs'
 import { dirname } from 'path';
+import { DEBUG } from '../Debug.js';
 
 export type AltitudeMap = { width: number; height: number; data: number[]; };
 
+// planet radius
+const DEBUG_RADIUS = 100;
+const RELEASE_RADIUS = 300;
+// altitude range as a fraction of the planet radius
+const ALTITUDE_RATIO = .025;
+
 export class Planet {
-    radius = 100;
+    radius = DEBUG ? DEBUG_RADIUS : RELEASE_RADIUS;
     seaLevel = 0;
-    minAltitude = -2.5;
-    maxAltitude = 2.5;
+    minAltitude = -ALTITUDE_RATIO * this.radius;
+    maxAltitude = ALTITUDE_RATIO * this.radius;
     gravity = .0001;
     altitudeMap: AltitudeMap = { width: 0, height: 0, data: [] };
 
@@ -16,7 +23,8 @@ export class Planet {
         // altitude
         const planet = this;
         const serverDirName = dirname(process.argv[1]);
-        fs.readFile(serverDirName + '/../img/altitude.png', (err, data) => {
+        const altitudeFile = DEBUG ? 'altitude_debug.png' : 'altitude.png';
+        fs.readFile(serverDirName + '/../img/' + altitudeFile, (err, data) => {
             if (err) throw err;
             const img = new Canvas.Image;
             img.src = data;

@@ -1,6 +1,7 @@
 import { view } from './View.js';
 import { Controls } from './Controls.js';
 import { Scene, CharacterData} from './scene/Scene.js';
+import { Debug } from './Debug.js';
 
 const WS_URI = 'ws://' + window.location.hostname + ':8020';
 let ws: WebSocket;
@@ -35,6 +36,7 @@ function onMessage(evt: { data: string; }) {
     switch (m.action) {
         case 'acceptConnection':
             Network.clientId = m.clientId;
+            Debug.enabled = !!m.debug;
             Network.characters = m.characters;
             view.init(); // set up Three.js scene
             Controls.init();

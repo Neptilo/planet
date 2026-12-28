@@ -1,99 +1,87 @@
-var Canvas = require('canvas');
-var fs = require('fs');
+// Turn a 3x2 cube-side map (width = 3*S, height = 2*S, S a power of two) into a
+// texture that wraps without a seam: one extra column and two extra rows of
+// pixels are filled with copies of the opposite edge, so the sphere UV seams
+// carry the neighbouring edge instead of a cut.
+// Usage: node tools/make_seamless_map.js [in.png] [out.png]
+import { createCanvas } from 'canvas';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { drawImage, isPowerOfTwo } from './map_image.js';
 
-function onReadFile(err, data) {
-	if (err) throw err;
-	var img = new Canvas.Image;
-	img.src = data;
-	var origCanvas = new Canvas(img.width, img.height);
-	var origCtx = origCanvas.getContext('2d');
-	origCtx.drawImage(img, 0, 0);
+const toolsDir = path.dirname(fileURLToPath(import.meta.url));
+const inPath = process.argv[2] ?? path.join(toolsDir, 'in.png');
+const outPath = process.argv[3] ?? path.join(toolsDir, 'out.png');
 
-	var newCanvas = new Canvas(img.width+1, img.height+2);
-	var newCtx = newCanvas.getContext('2d');
-	var squareWidth = img.width/3;
-	var squareHeight = img.height/2;
-	var square, row, pix;
-
-	// copy original squares
-	square = origCtx.getImageData(0, 0, squareWidth, squareHeight);
-	newCtx.putImageData(square, 0, 0);
-	square = origCtx.getImageData(squareWidth, 0, squareWidth, squareHeight);
-	newCtx.putImageData(square, squareWidth, 0);
-	square = origCtx.getImageData(2*squareWidth, 0, squareWidth, squareHeight);
-	newCtx.putImageData(square, 2*squareWidth, 1);
-	square = origCtx.getImageData(0, squareHeight, squareWidth, squareHeight);
-	newCtx.putImageData(square, 0, squareHeight+2);
-	square = origCtx.getImageData(squareWidth, squareHeight, squareWidth, squareHeight);
-	newCtx.putImageData(square, squareWidth, squareHeight+1);
-	square = origCtx.getImageData(2*squareWidth, squareHeight, squareWidth, squareHeight);
-	newCtx.putImageData(square, 2*squareWidth, squareHeight+1);
-	square = null;
-
-	// copy rows of pixels from original image
-	row = origCtx.getImageData(0, 0, squareWidth, 1);
-	newCtx.putImageData(row, 2*squareWidth, 2*squareHeight+1);
-	for (var i = 0; i < squareWidth; i++) {
-		pix = origCtx.getImageData(squareWidth+i, 0, 1, 1);
-		newCtx.putImageData(pix, 3*squareWidth, 2*squareHeight+1-i);
+function loadContext(filePath) {
+	const probe = drawImage(filePath);
+	let width = probe.imageWidth;
+	let height = probe.imageHeight;
+	// an input that is not 3x2 squares of a power-of-two side is resized first
+	if (width % 3 !== 0 || height % 2 !== 0 || width / 3 !== height / 2
+		|| !isPowerOfTwo(width / 3)) {
+		const S = Math.max(1, 2 ** Math.round(Math.log2(Math.min(width / 3, height / 2))));
+		width = 3 * S;
+		height = 2 * S;
+		console.log(`resizing ${probe.imageWidth}x${probe.imageHeight} -> ${width}x${height}`);
+		return drawImage(filePath, width, height);
 	}
-	row = origCtx.getImageData(2*squareWidth, squareHeight-1, squareWidth, 1);
-	newCtx.putImageData(row, 0, squareHeight+1);
-	for (var i = 1; i < squareWidth; i++) {
-		pix = origCtx.getImageData(i, 2*squareHeight-1, 1, 1);
-		newCtx.putImageData(pix, squareWidth-i, squareHeight);
-	}
-	for (var i = 0; i < squareWidth; i++) {
-		pix = origCtx.getImageData(squareWidth+i, squareHeight, 1, 1);
-		newCtx.putImageData(pix, 3*squareWidth, squareHeight-i);
-	}
-	for (var i = 0; i < squareWidth; i++) {
-		pix = origCtx.getImageData(2*squareWidth+i, squareHeight, 1, 1);
-		newCtx.putImageData(pix, 3*squareWidth-i, 0);
-	}
-	row = null;
-
-	// copy columns of pixels from original image
-	for (var i = 1; i < squareHeight; i++) {
-		pix = origCtx.getImageData(0, i, 1, 1);
-		newCtx.putImageData(pix, 2*squareWidth-i, 2*squareHeight+1);
-	}
-	for (var i = 0; i < squareHeight; i++) {
-		pix = origCtx.getImageData(0, squareHeight+i, 1, 1);
-		newCtx.putImageData(pix, 2*squareWidth-1-i, squareHeight);
-	}
-
-	// fill holes with individual pixels
-	var d0, d1, d2, d; // pixel data
-	d0 = origCtx.getImageData(2*squareWidth-1, 0, 1, 1).data;
-	d1 = origCtx.getImageData(2*squareWidth, 0, 1, 1).data;
-	d2 = origCtx.getImageData(3*squareWidth-1, squareHeight, 1, 1).data;
-	pix = newCtx.createImageData(1, 1);
-	d = pix.data;
-	d[0] = Math.round((d0[0]+d1[0]+d2[0])/3);
-	d[1] = Math.round((d0[1]+d1[1]+d2[1])/3);
-	d[2] = Math.round((d0[2]+d1[2]+d2[2])/3);
-	d[3] = Math.round((d0[3]+d1[3]+d2[3])/3);
-	newCtx.putImageData(pix, 2*squareWidth, 0);
-	newCtx.putImageData(pix, 3*squareWidth, squareHeight+1);
-	d0 = origCtx.getImageData(0, squareHeight-1, 1, 1).data;
-	d1 = origCtx.getImageData(squareWidth-1, 2*squareHeight-1, 1, 1).data;
-	d2 = origCtx.getImageData(squareWidth, 2*squareHeight-1, 1, 1).data;
-	pix = newCtx.createImageData(1, 1);
-	d = pix.data;
-	d[0] = Math.round((d0[0]+d1[0]+d2[0])/3);
-	d[1] = Math.round((d0[1]+d1[1]+d2[1])/3);
-	d[2] = Math.round((d0[2]+d1[2]+d2[2])/3);
-	d[3] = Math.round((d0[3]+d1[3]+d2[3])/3);
-	newCtx.putImageData(pix, 0, squareHeight);
-	newCtx.putImageData(pix, squareWidth, 2*squareHeight+1);
-
-	var out = fs.createWriteStream(__dirname + '/out.png');
-	var stream = newCanvas.pngStream();
-
-	stream.on('data', function(chunk){
-		out.write(chunk);
-	});
+	return probe;
 }
 
-fs.readFile(__dirname + '/in.png', onReadFile);
+function makeSeamless(origCtx, width, height) {
+	const W = width / 3;
+	const H = height / 2;
+	const newCtx = createCanvas(width + 1, height + 2).getContext('2d');
+	const copy = (sx, sy, sw, sh, dx, dy) =>
+		newCtx.putImageData(origCtx.getImageData(sx, sy, sw, sh), dx, dy);
+	const copyPix = (px, py, x, y) => copy(px, py, 1, 1, x, y);
+
+	// copy original squares
+	copy(0, 0, W, H, 0, 0);
+	copy(W, 0, W, H, W, 0);
+	copy(2 * W, 0, W, H, 2 * W, 1);
+	copy(0, H, W, H, 0, H + 2);
+	copy(W, H, W, H, W, H + 1);
+	copy(2 * W, H, W, H, 2 * W, H + 1);
+
+	// copy rows of pixels from the original image
+	copyPix(W, 0, 3 * W, 2 * H + 1);
+	for (let i = 0; i < W; i++)
+		copyPix(W + i, 0, 3 * W, 2 * H + 1 - i);
+	copy(2 * W, H - 1, W, 1, 0, H + 1);
+	for (let i = 1; i < W; i++)
+		copyPix(i, 2 * H - 1, W - i, H);
+	for (let i = 0; i < W; i++)
+		copyPix(W + i, H, 3 * W, H - i);
+	for (let i = 0; i < W; i++)
+		copyPix(2 * W + i, H, 3 * W - i, 0);
+
+	// copy columns of pixels from the original image
+	for (let i = 1; i < H; i++)
+		copyPix(0, i, 2 * W - i, 2 * H + 1);
+	for (let i = 0; i < H; i++)
+		copyPix(0, H + i, 2 * W - 1 - i, H);
+
+	// fill holes with the average of their three neighbours
+	const fillAvg = (points, x, y) => {
+		const pix = newCtx.createImageData(1, 1);
+		for (let c = 0; c < 4; c++) {
+			let sum = 0;
+			for (const [px, py] of points)
+				sum += origCtx.getImageData(px, py, 1, 1).data[c];
+			pix.data[c] = Math.round(sum / points.length);
+		}
+		newCtx.putImageData(pix, x, y);
+	};
+	fillAvg([[2 * W - 1, 0], [2 * W, 0], [3 * W - 1, H]], 2 * W, 0);
+	fillAvg([[2 * W - 1, 0], [2 * W, 0], [3 * W - 1, H]], 3 * W, H + 1);
+	fillAvg([[0, H - 1], [W - 1, 2 * H - 1], [W, 2 * H - 1]], 0, H);
+	fillAvg([[0, H - 1], [W - 1, 2 * H - 1], [W, 2 * H - 1]], W, 2 * H + 1);
+	return newCtx.canvas;
+}
+
+const { ctx, width, height } = loadContext(inPath);
+const out = makeSeamless(ctx, width, height);
+fs.writeFileSync(outPath, out.toBuffer('image/png'));
+console.log(`${inPath} ${width}x${height} -> ${outPath} ${out.width}x${out.height}`);

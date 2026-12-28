@@ -28,3 +28,6 @@ a browser, e.g. `http://127.0.0.1`.
 ## Debug
 
 To start the game alongside a debug view, open the page `debug.html`, e.g. `http://127.0.0.1/debug.html`.
+
+To run the server in debug mode (debug maps, planet radius 100 instead of 300), start it with
+`node server/js/main.js --debug` or `DEBUG=1`.

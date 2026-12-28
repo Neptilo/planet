@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Debug } from './Debug.js';
 
 // One terrain type of the map legend: the colour map.png paints it with and the
 // tileable textures drawn where that colour appears. Several textures per type
@@ -35,7 +36,8 @@ function glslVec3(color: [number, number, number]) {
 // terrain material: three's Lambert lighting, shadows and tone mapping stay in place,
 // while the map colour selects a palette type whose tileable textures are blended in
 export function createTerrainMaterial(planetRadius: number) {
-    const colorMap = new THREE.TextureLoader().load('img/map.png');
+    const colorMapFileName = Debug.enabled ? 'img/map_debug.png' : 'img/map.png';
+    const colorMap = new THREE.TextureLoader().load(colorMapFileName);
     const textures: THREE.Texture[][] = TERRAIN_TYPES.map(type =>
         type.textures.map(path => {
             const texture = new THREE.TextureLoader().load(path);
