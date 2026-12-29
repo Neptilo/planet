@@ -71,6 +71,8 @@ export const Scene = {
         const squareUv = Game.getSquareUvFromSphericalPosition(
             sphericalPosition.theta, sphericalPosition.phi, Scene.planet!);
         Scene.planet!.updateTerrain(squareUv.uv, squareUv.square);
+        // the base-level sphere the debug view draws to check the map's seams
+        view.setPlanet?.(Scene.planet!);
         // attach the scene data built before the view was set up
         for (let i in Scene.objects)
             Scene.objects[i].attachView();

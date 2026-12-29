@@ -17,7 +17,7 @@ type BalloonImgData = {
 
 const RESOLUTION = 1;
 const BALLOON_ALPHA_MAX = 0.75;
-const BLOCK_SEGMENTS = 8; // must be even for a proper block stitching
+export const BLOCK_SEGMENTS = 8; // must be even for a proper block stitching
 // the sky shader reads its direction from the world position around the origin,
 // so the dome is huge enough for the camera's offset from the origin to be negligible
 const SKY_SCALE = 450000;
@@ -92,6 +92,7 @@ export interface TreeView {
     removeChild?(node: Node | null, child: Node | null): void;
     addNeighbors?(node: Node, neighbors: Node[]): void;
     removeNeighbors?(node: Node, neighbors: Node[]): void;
+    setPlanet?(planet: Planet): void;
 }
 
 // what the rest of the client drives: the player-facing view, tree or composite

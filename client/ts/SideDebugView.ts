@@ -83,6 +83,10 @@ export class SideDebugView implements View {
         this.debugView.removeNeighbors(node, neighbors);
     }
 
+    setPlanet(planet: Planet) {
+        this.debugView.setPlanet(planet);
+    }
+
     addChild(node: Node | null, child: Node | null) {
         this.debugView.addChild(node, child);
     }

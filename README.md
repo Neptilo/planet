@@ -29,5 +29,9 @@ a browser, e.g. `http://127.0.0.1`.
 
 To start the game alongside a debug view, open the page `debug.html`, e.g. `http://127.0.0.1/debug.html`.
 
+The server serves HTTP on `PORT` (default 80) and the WebSocket on a fixed `8020`; requesting
+`debug.html` on `8020` answers `Cannot GET`. To avoid port 80, start with `PORT=8090 npm run server`
+and open `http://127.0.0.1:8090/debug.html`. Details: [doc/running.md](doc/running.md).
+
 To run the server in debug mode (debug maps, planet radius 100 instead of 300), start it with
 `node server/js/main.js --debug` or `DEBUG=1`.

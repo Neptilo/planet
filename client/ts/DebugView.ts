@@ -1,8 +1,16 @@
 import * as THREE from "three";
 import { Node } from "./scene/Scene.js";
 import { Planet } from "./scene/Planet.js";
+import { Debug } from "./Debug.js";
 import { disposeObject } from "./dispose.js";
-import { TreeView, initRenderer } from './View.js';
+import { BLOCK_SEGMENTS, TreeView, initRenderer } from './View.js';
+
+// radius of the seam-checking sphere: just inside the block boxes, so both stay
+// visible; its shape and texture follow the user view exactly
+const DEBUG_SPHERE_RADIUS = 0.57;
+// radians of camera rotation per pixel dragged
+const DRAG_RADIANS_PER_PIXEL = 0.01;
+const HALF_PI = Math.PI / 2;
 
 // debug view: shows the block tree as boxes and the neighbor/child links as lines
 export class DebugView implements TreeView {
@@ -12,7 +20,14 @@ export class DebugView implements TreeView {
     scene!: THREE.Scene;
     ambient!: THREE.AmbientLight;
     nodeToMeshMap = new Map<string, THREE.Mesh>();
-    camAngle = 0;
+    // the base-level cube-sphere, kept apart from the block meshes
+    sphereGroup = new THREE.Group();
+    // mouse-drag orbit state: yaw around the vertical axis, pitch toward the poles
+    yaw = 0;
+    pitch = 0;
+    dragging = false;
+    dragX = 0;
+    dragY = 0;
 
     init(container: HTMLElement) {
         this.scene = new THREE.Scene();
@@ -33,7 +48,97 @@ export class DebugView implements TreeView {
         this.ambient = new THREE.AmbientLight(0x000420);
         this.scene.add(this.ambient);
 
-        this.camAngle = 0;
+        this.scene.add(this.sphereGroup);
+
+        // the developer drives the orbit: dragging turns the camera around the
+        // sphere, and nothing moves when the mouse is released
+        canvas.addEventListener('pointerdown', event => {
+            this.dragging = true;
+            this.dragX = event.clientX;
+            this.dragY = event.clientY;
+            canvas.setPointerCapture(event.pointerId);
+        });
+        canvas.addEventListener('pointermove', event => {
+            if (!this.dragging)
+                return;
+            this.yaw -= (event.clientX - this.dragX) * DRAG_RADIANS_PER_PIXEL;
+            this.pitch += (event.clientY - this.dragY) * DRAG_RADIANS_PER_PIXEL;
+            // keep the view from turning over the poles
+            this.pitch = Math.max(-HALF_PI, Math.min(HALF_PI, this.pitch));
+            this.dragX = event.clientX;
+            this.dragY = event.clientY;
+        });
+        canvas.addEventListener('pointerup', event => {
+            this.dragging = false;
+            canvas.releasePointerCapture(event.pointerId);
+        });
+    }
+
+    // the planet's altitude map is loaded asynchronously: build the sphere from it
+    // once the scene is up, and only when the base-level shape is representative
+    setPlanet(planet: Planet) {
+        this.sphereGroup.clear();
+        this.addSeamSphere(planet);
+    }
+
+    // A whole-planet sphere built like the user view's terrain at the base level:
+    // each cube face is subdivided into one block grid and the texture uses the
+    // same 3x2 UV mapping. The radius stays constant, unlike the user view where
+    // the altitude map moves each vertex: here the shape is a plain sphere, so any
+    // break in the surface comes from the map and not from the geometry. No
+    // refinement either: this shows the base level only.
+    addSeamSphere(planet: Planet) {
+        const segments = BLOCK_SEGMENTS;
+        const material = new THREE.MeshBasicMaterial({ map: this.altitudeTexture() });
+        // the planet's own radius is in world units of the user view; the debug
+        // scene is a unit-sized model, so scale the sphere to sit inside the boxes
+        this.sphereGroup.scale.setScalar(DEBUG_SPHERE_RADIUS / planet.radius);
+        for (let squareI = 0; squareI < 3; squareI++)
+            for (let squareJ = 0; squareJ < 2; squareJ++) {
+                const square = [squareI, squareJ];
+                const positions: number[] = [];
+                const uvs: number[] = [];
+                for (let iVert = 0; iVert <= segments; iVert++) {
+                    const uSquare = iVert / segments;
+                    const u = 2 * uSquare - 1;
+                    for (let jVert = 0; jVert <= segments; jVert++) {
+                        const vSquare = jVert / segments;
+                        const v = 2 * vSquare - 1;
+                        const fac = planet.radius / Math.sqrt(1 + u * u + v * v);
+                        const vtx = planet.getUnorientedCoordinates(
+                            [fac * u, fac * v, fac], square);
+                        positions.push(vtx[0], vtx[1], vtx[2]);
+                        // same convention as the user view (View.ts): vSquare 0 at
+                        // a face's bottom, and the loader's flip brings the map's
+                        // last row there, exactly as the altitude sampler reads it
+                        uvs.push((squareI + uSquare) / 3, (squareJ + vSquare) / 2);
+                    }
+                }
+                // the grid is filled row by row over (iVert, jVert) as in the user
+                // view; the triangle order is reversed so the faces point outwards
+                // and the sphere reads as a solid
+                const index: number[] = [];
+                for (let iVert = 0; iVert < segments; iVert++)
+                    for (let jVert = 0; jVert < segments; jVert++) {
+                        const a = (segments + 1) * iVert + jVert;
+                        const b = a + 1;
+                        const c = a + segments + 1;
+                        const d = c + 1;
+                        index.push(a, d, b, a, c, d);
+                    }
+                const geometry = new THREE.BufferGeometry();
+                geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+                geometry.setIndex(index);
+                geometry.computeVertexNormals();
+                this.sphereGroup.add(new THREE.Mesh(geometry, material));
+            }
+    }
+
+    // plain altitude map: what a seam looks like without the terrain shader
+    altitudeTexture() {
+        return new THREE.TextureLoader().load(
+            Debug.enabled ? 'img/altitude_debug.png' : 'img/altitude.png');
     }
 
     makeBlock(
@@ -158,10 +263,13 @@ export class DebugView implements TreeView {
     }
 
     update() {
-        this.camAngle += 0.03;
         const camera = this.camera!;
-        camera.position.z = 0.1 * Math.cos(0.45 * this.camAngle);
-        camera.position.y = 0.1 * Math.sin(this.camAngle);
+        // far enough to frame the whole seam sphere together with the block boxes,
+        // which reach a little past the cube corners
+        const distance = 3.4 * DEBUG_SPHERE_RADIUS;
+        camera.position.x = distance * Math.cos(this.pitch) * Math.sin(this.yaw);
+        camera.position.y = distance * Math.sin(this.pitch);
+        camera.position.z = distance * Math.cos(this.pitch) * Math.cos(this.yaw);
         camera.lookAt(0, 0, 0);
         this.renderer!.render(this.scene, camera);
     }
