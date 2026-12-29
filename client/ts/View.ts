@@ -478,24 +478,30 @@ export class UserView implements View {
             if (!model)
                 continue;
 
+            const offset = character.smoother.offset;
+            const theta = character.sphericalPosition.theta + offset.theta;
+            const phi = character.sphericalPosition.phi + offset.phi;
+            const altitude = character.altitude + offset.altitude;
+            const bearing = character.bearing + offset.bearing;
+
             // +.5 for each coordinate because of the way of constructing the planet
             // should be removed afterwards
             model.position.x =
-                (Scene.planet!.radius + character.altitude + .5) *
-                Math.sin(character.sphericalPosition.theta) *
-                Math.sin(character.sphericalPosition.phi);
+                (Scene.planet!.radius + altitude + .5) *
+                Math.sin(theta) *
+                Math.sin(phi);
             model.position.y =
-                -(Scene.planet!.radius + character.altitude + .5) *
-                Math.sin(character.sphericalPosition.theta) *
-                Math.cos(character.sphericalPosition.phi);
+                -(Scene.planet!.radius + altitude + .5) *
+                Math.sin(theta) *
+                Math.cos(phi);
             model.position.z =
-                (Scene.planet!.radius + character.altitude + .5)
-                * Math.cos(character.sphericalPosition.theta);
+                (Scene.planet!.radius + altitude + .5)
+                * Math.cos(theta);
 
             // +PI/2 because of the way the plane is created
-            model.rotation.z = character.sphericalPosition.phi;
-            model.rotation.x = character.sphericalPosition.theta + Math.PI / 2;
-            model.rotation.y = -character.bearing;
+            model.rotation.z = phi;
+            model.rotation.x = theta + Math.PI / 2;
+            model.rotation.y = -bearing;
 
             character.updateBalloon(character.currentActions['talk']);
             if (character.balloonModel) {

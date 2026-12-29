@@ -1,12 +1,17 @@
 import { Scene } from './scene/Scene.js';
 import { Character, SphericalPosition } from './scene/Character.js';
 import { Planet } from './scene/Planet.js';
+import { Network, InputCommand } from './Network.js';
 
 const SLOPE_THRESHOLD = 1;
 // shared by the client render loop and the server loops
 export const FRAME_RATE = 60; // frames per second
 export const FRAME_DURATION = 1000 / FRAME_RATE; // milliseconds
+const SERVER_TICK_RATE = Number(process.env.SERVER_TICK_RATE) || FRAME_RATE;
+const SERVER_TICK_DURATION = 1000 / SERVER_TICK_RATE;
+const MAX_STEP_DT = FRAME_DURATION * 1.5;
 let lastTime = 0;
+const timeBudgets = new Map<string, number>();
 
 export const Game = {
     init() {
@@ -76,12 +81,13 @@ function sampleAltitudeMap(map: Planet['altitudeMap'], square: number[], u: numb
 }
 
 function tick() {
-    setTimeout(tick, FRAME_DURATION);
-    const timeNow = new Date().getTime();
+    setTimeout(tick, SERVER_TICK_DURATION);
+    const timeNow = performance.now();
     if (lastTime != 0 && Scene.planet) {
-        const deltaTime = timeNow - lastTime;
-        moveObjects(deltaTime, Scene.planet);
-        applyGravity(deltaTime, Scene.planet);
+        const deltaTime = Math.min(Math.max(timeNow - lastTime, 0), 250);
+        if (deltaTime > 0)
+            stepWorld(deltaTime, Scene.planet);
+        Network.updateState();
     }
     lastTime = timeNow;
 }
@@ -96,7 +102,8 @@ function getNewSphericalPostion(sphericalPosition: SphericalPosition, bearing: n
     const th = sphericalPosition.theta;
     const b = bearing;
     const d = distance / sphericalPosition.rho;
-    const newTheta = Math.acos(Math.cos(th) * Math.cos(d) + Math.sin(th) * Math.sin(d) * Math.cos(b));
+    const cosNewTheta = Math.max(-1, Math.min(1, Math.cos(th) * Math.cos(d) + Math.sin(th) * Math.sin(d) * Math.cos(b)));
+    const newTheta = Math.acos(cosNewTheta);
     const newPhi = sphericalPosition.phi + Math.atan2(
         Math.sin(b) * Math.sin(d) * Math.sin(th),
         Math.cos(d) - Math.cos(th) * Math.cos(newTheta));
@@ -116,24 +123,59 @@ function getNewSphericalPostion(sphericalPosition: SphericalPosition, bearing: n
     }
 }
 
-function moveObjects(deltaTime: number, planet: Planet) {
-    const characters = Scene.characters;
-    for (let i in characters) {
-        const character = characters[i];
-        moveObject(character, deltaTime, planet);
-    }
+export function stepCharacter(object: Character, deltaTime: number, planet: Planet) {
+    if (!deltaTime || deltaTime <= 0)
+        return;
+    moveObject(object, deltaTime, planet);
+    if (object.altitude > object.groundAltitude)
+        object.velocity[1] -= deltaTime * planet.gravity;
 }
 
-function applyGravity(deltaTime: number, planet: Planet) {
+function stepWorld(deltaTime: number, planet: Planet) {
     const characters = Scene.characters;
     for (let i in characters) {
         const character = characters[i];
-        if (character.altitude > character.groundAltitude)
-            character.velocity[1] -= deltaTime * planet.gravity;
+        const queue: InputCommand[] | undefined = Network.getInputQueue(i);
+        if (queue && queue.length > 0) {
+            const maxBudget = Math.max(250, 2 * SERVER_TICK_DURATION);
+            let budget = Math.min((timeBudgets.get(i) ?? 0) + deltaTime, maxBudget);
+            while (queue.length > 0) {
+                const cmd = queue[0];
+                const stepDt = Math.max(1, Math.min(cmd.dt || FRAME_DURATION, MAX_STEP_DT));
+                if (budget < stepDt && SERVER_TICK_RATE >= FRAME_RATE)
+                    break;
+                queue.shift();
+                budget = Math.max(0, budget - stepDt);
+                if (cmd.seq <= character.lastProcessedInput)
+                    continue;
+                const talk = character.currentActions['talk'];
+                character.currentActions = {
+                    jump: !!cmd.actions.jump,
+                    left: !!cmd.actions.left,
+                    forward: !!cmd.actions.forward,
+                    right: !!cmd.actions.right,
+                    back: !!cmd.actions.back
+                };
+                if (talk !== undefined)
+                    character.currentActions['talk'] = talk;
+                stepCharacter(character, stepDt, planet);
+                character.lastProcessedInput = cmd.seq;
+            }
+            timeBudgets.set(i, budget);
+        } else {
+            // Fallback for legacy setAction clients or airborne free-fall after disconnect
+            stepCharacter(character, deltaTime, planet);
+        }
+    }
+    for (const id of timeBudgets.keys()) {
+        if (!characters[id])
+            timeBudgets.delete(id);
     }
 }
 
 function moveObject(object: Character, deltaTime: number, planet: Planet) {
+    if (!deltaTime || deltaTime <= 0)
+        return;
     // ground contact test
     if (object.altitude <= object.groundAltitude) {
         // touching the ground: apply actions

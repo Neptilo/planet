@@ -2,6 +2,8 @@ import { SphericalPosition } from '../Geom.js';
 import { view } from '../View.js';
 import { disposeObject } from '../dispose.js';
 import { CharacterData, CharacterActions } from './Scene.js';
+import { RemoteInterpolator } from '../Interpolation.js';
+import { VisualSmoother } from '../Prediction.js';
 
 export class Character {
     // characteristics
@@ -22,6 +24,8 @@ export class Character {
     velocity = [0, 0];
     currentActions: CharacterActions = {};
     balloonText = '';
+    interpolator = new RemoteInterpolator();
+    smoother = new VisualSmoother();
 
     // view
     model: THREE.Mesh | null = null;

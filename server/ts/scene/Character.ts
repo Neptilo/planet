@@ -23,6 +23,7 @@ export class Character {
     groundAltitude: number;
     velocity = [0, 0];
     currentActions: CharacterActions = {};
+    lastProcessedInput = 0;
 
     constructor(data: CharacterData) {
         // state

@@ -1,16 +1,45 @@
 import { view } from './View.js';
 import { Network } from './Network.js';
+import { MovementActions } from './Prediction.js';
 
-const CHARACTER_ACTIONS = ['jump', 'left', 'forward', 'right', 'back'];
+const CHARACTER_ACTIONS: (keyof MovementActions)[] = ['jump', 'left', 'forward', 'right', 'back'];
 
 const CAMERA_ACTIONS = ['zoomOut', 'zoomIn'];
+
+const localActions: MovementActions = {
+    jump: false,
+    left: false,
+    forward: false,
+    right: false,
+    back: false
+};
+let pendingJump = false;
 
 export const Controls = {
     init() {
         document.onkeydown = handleKeyDown;
         document.onkeyup = handleKeyUp;
+        window.addEventListener('blur', clearMovementActions);
         view.canvas!.addEventListener('wheel', handleMouseWheel, false);
+    },
+
+    sampleMovementActions(): MovementActions {
+        const snapshot: MovementActions = {
+            jump: !!(localActions.jump || pendingJump),
+            left: !!localActions.left,
+            forward: !!localActions.forward,
+            right: !!localActions.right,
+            back: !!localActions.back
+        };
+        pendingJump = false;
+        return snapshot;
     }
+}
+
+function clearMovementActions() {
+    for (const action of CHARACTER_ACTIONS)
+        localActions[action] = false;
+    pendingJump = false;
 }
     
 function sendActionMessage(action: string, on: boolean | string) {
@@ -54,11 +83,11 @@ function switchAction(event: { key: string; }, on: boolean) {
 
     const action = keyToAction(event.key);
     if (action) {
-        for (let i in CHARACTER_ACTIONS) {
-            if (action == CHARACTER_ACTIONS[i]) {
-                // wait for server agreement before moving
-                // Scene.player.currentActions[action] = on;
-                sendActionMessage(action, on);
+        for (const charAction of CHARACTER_ACTIONS) {
+            if (action == charAction) {
+                localActions[charAction] = on;
+                if (charAction === 'jump' && on)
+                    pendingJump = true;
                 break;
             }
         }
@@ -74,6 +103,7 @@ function switchAction(event: { key: string; }, on: boolean) {
                 input.blur();
                 input.oninput = null;
             } else {
+                clearMovementActions();
                 input.focus();
 
                 // clear text
@@ -87,6 +117,8 @@ function switchAction(event: { key: string; }, on: boolean) {
 }
 
 function handleKeyDown(event: KeyboardEvent) {
+    if (event.repeat)
+        return;
     switchAction(event, true);
 }
 

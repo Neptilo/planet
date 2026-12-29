@@ -2,6 +2,7 @@ import { view } from './View.js';
 import { Controls } from './Controls.js';
 import { Scene, CharacterData} from './scene/Scene.js';
 import { Debug } from './Debug.js';
+import { Game } from './Game.js';
 
 const WS_URI = 'ws://' + window.location.hostname + ':8020';
 let ws: WebSocket;
@@ -19,7 +20,8 @@ export const Network = {
     },
 
     send(message: string | ArrayBuffer | Blob | ArrayBufferView<ArrayBufferLike>) {
-        ws.send(message);
+        if (ws && ws.readyState === WebSocket.OPEN)
+            ws.send(message);
     }
 }
 
@@ -48,20 +50,40 @@ function onMessage(evt: { data: string; }) {
         case 'removeCharacter':
             Scene.removeCharacter(m.characterId);
             break;
-        case 'updateState':
+        case 'updateState': {
+            const localNow = performance.now();
+            const serverTime = typeof m.serverTime === 'number' ? m.serverTime : localNow;
+            const localId = String(Network.clientId);
             for (let i in m.characterStates) {
                 const character = Scene.objects[i];
                 if (!character)
                     continue;
                 const state = m.characterStates[i];
-                character.bearing = state.bearing;
-                character.sphericalPosition = state.sphericalPosition;
-                character.altitude = state.altitude;
-                character.groundAltitude = state.groundAltitude;
-                character.velocity = state.velocity;
-                character.currentActions = state.currentActions;
+                if (i === localId) {
+                    Game.reconcilePlayer(state);
+                } else {
+                    character.currentActions = state.currentActions;
+                    character.velocity = state.velocity;
+                    character.interpolator.push({
+                        serverTime,
+                        theta: state.sphericalPosition.theta,
+                        phi: state.sphericalPosition.phi,
+                        bearing: state.bearing,
+                        altitude: state.altitude,
+                        groundAltitude: state.groundAltitude,
+                        velocity: state.velocity
+                    }, localNow);
+                    // Before the view/game loop starts, reflect updates directly on the scene object
+                    if (!view.ready) {
+                        character.bearing = state.bearing;
+                        character.sphericalPosition = state.sphericalPosition;
+                        character.altitude = state.altitude;
+                        character.groundAltitude = state.groundAltitude;
+                    }
+                }
             }
             break;
+        }
         default:
             console.warn('Unexpected Websocket response: ' + m.action);
     }
