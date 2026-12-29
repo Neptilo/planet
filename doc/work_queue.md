@@ -18,3 +18,4 @@ Single issue with comments: `curl -s "https://api.github.com/repos/Neptilo/plane
 ## Local tasks
 
 - Factor code used in both server and client into a common folder.
+- Subpixel altitude sampling: `getAltitudeFromUv` reads one pixel, so mesh and collision step at pixel edges; see [altitude_sampling.md](altitude_sampling.md).

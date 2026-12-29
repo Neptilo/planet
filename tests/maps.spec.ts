@@ -8,7 +8,6 @@ import { createCanvas, loadImage } from 'canvas';
 
 const TOOLS_DIR = fileURLToPath(new URL('../tools/', import.meta.url));
 const MAKE_SEAMLESS = join(TOOLS_DIR, 'make_seamless_map.js');
-const RETRIEVE_ORIG = join(TOOLS_DIR, 'retrieve_orig_map.js');
 
 function writeRandomMap(filePath: string, width: number, height: number) {
   const canvas = createCanvas(width, height);
@@ -28,26 +27,49 @@ async function readPixels(filePath: string): Promise<Buffer> {
     canvas.getContext('2d').getImageData(0, 0, image.width, image.height).data);
 }
 
-test('making a map seamless and retrieving it gives back the original pixels', async () => {
+// Write a random map of the given size into a fresh temp dir and run the seam
+// tool on it; returns the produced file's path. Every map test needs this.
+async function seamlessFromRandom(width: number, height: number) {
   const dir = mkdtempSync(join(tmpdir(), 'planet-maps-'));
   const input = join(dir, 'in.png');
   const seamless = join(dir, 'seamless.png');
-  const back = join(dir, 'back.png');
-  writeRandomMap(input, 48, 32);
+  writeRandomMap(input, width, height);
   execFileSync(process.execPath, [MAKE_SEAMLESS, input, seamless]);
-  execFileSync(process.execPath, [RETRIEVE_ORIG, seamless, back]);
-  expect(await readPixels(back)).toEqual(await readPixels(input));
+  return seamless;
+}
+
+test('a seamless map carries no transparent pixel', async () => {
+  const pixels = await readPixels(await seamlessFromRandom(48, 32));
+  let transparent = 0;
+  for (let i = 3; i < pixels.length; i += 4)
+    if (pixels[i] !== 255)
+      transparent++;
+  expect(transparent).toBe(0);
+});
+
+test('a seamless map keeps the size of its original', async () => {
+  const image = await loadImage(await seamlessFromRandom(96, 64));
+  expect([image.width, image.height]).toEqual([96, 64]);
+});
+
+test('the texels of every cube edge carry the same values', async () => {
+  const S = 32;
+  const pixels = await readPixels(await seamlessFromRandom(3 * S, 2 * S));
+  const width = 3 * S;
+  const { seamTexelPairs } = await import('../tools/cube_edges.js');
+  let worstGap = 0;
+  for (const edge of seamTexelPairs(S))
+    for (const [a, b] of edge)
+      for (let c = 0; c < 3; c++)
+        worstGap = Math.max(worstGap, Math.abs(
+          pixels[4 * (a.y * width + a.x) + c] - pixels[4 * (b.y * width + b.x) + c]));
+  expect(worstGap).toBe(0);
 });
 
 test('a map that is not 3x2 power-of-two squares is resized before becoming seamless', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'planet-maps-'));
-  const input = join(dir, 'odd.png');
-  const seamless = join(dir, 'seamless.png');
-  writeRandomMap(input, 100, 70);
-  execFileSync(process.execPath, [MAKE_SEAMLESS, input, seamless]);
-  const image = await loadImage(seamless);
-  // sides round to the nearest power of two: 32 px, so 3x2 squares plus margins
-  expect([image.width, image.height]).toEqual([97, 66]);
+  const image = await loadImage(await seamlessFromRandom(100, 70));
+  // sides round to the nearest power of two: 32 px, so a 3x2 grid of them
+  expect([image.width, image.height]).toEqual([96, 64]);
 });
 
 // Read the planet's size, altitude range and altitude map from a fresh Node
@@ -75,7 +97,7 @@ async function readPlanetScale(debug: boolean) {
 
 test('release planet is larger than debug and its altitude range scales with its radius', async () => {
   const release = await readPlanetScale(false);
-  expect(release).toEqual({ radius: 300, min: -7.5, max: 7.5, map: [1537, 1026] });
+  expect(release).toEqual({ radius: 300, min: -7.5, max: 7.5, map: [768, 512] });
   const debug = await readPlanetScale(true);
-  expect(debug).toEqual({ radius: 100, min: -2.5, max: 2.5, map: [3073, 2050] });
+  expect(debug).toEqual({ radius: 100, min: -2.5, max: 2.5, map: [1536, 1024] });
 });

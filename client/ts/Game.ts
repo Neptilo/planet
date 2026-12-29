@@ -18,9 +18,12 @@ export const Game = {
     },
 
     getAltitudeFromUv(uvSquare: number[], square: number[], planet: Planet) {
-        let xTex = Math.round((planet.altitudeMap.width - 1) * (square[0] + uvSquare[0]) / 3);
-        let yTex = Math.round((planet.altitudeMap.height / 2 - 1) * (1 - uvSquare[1]));
-        if (square[1] == 0) yTex += planet.altitudeMap.height / 2;
+        // the map is a 3x2 grid of squares: each square owns S by S pixels, and a
+        // square is read from its own first pixel to its own last, never
+        // overlapping the next one
+        const S = planet.altitudeMap.width / 3;
+        const xTex = S * square[0] + Math.round((S - 1) * uvSquare[0]);
+        const yTex = S * square[1] + Math.round((S - 1) * (1 - uvSquare[1]));
         const altitudePix = planet.altitudeMap.data[planet.altitudeMap.width * yTex + xTex];
         return planet.minAltitude + (planet.maxAltitude - planet.minAltitude) * altitudePix / 255;
     },
