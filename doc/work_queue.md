@@ -18,4 +18,5 @@ Single issue with comments: `curl -s "https://api.github.com/repos/Neptilo/plane
 ## Local tasks
 
 - Factor code used in both server and client into a common folder.
-- Subpixel altitude sampling: `getAltitudeFromUv` reads one pixel, so mesh and collision step at pixel edges; see [altitude_sampling.md](altitude_sampling.md).
+- `tests/water.spec.ts` › a dry block gets no water tile fails: its `DRY_BLOCK` fixture (id 18, square [0, 0] block [2, 2]) lies below sea level on the release map (lowest sample −5.97), so the block legitimately gets a water tile. The fixture needs a genuinely dry block, not the code a fix.
+- Make the timing-sensitive specs robust, or delete a case that cannot be made reliable: `terrain.spec.ts` › terrain blocks far from the player are not left refined passes alone (~6 s) and times out behind a long run (>15 s). Raise the poll budget against terrain work actually still queued, or drop the case.

@@ -13,8 +13,8 @@
 // onto the partner texel of the same cube edge, so no ramp can split a seam.
 //
 // The map keeps its size, so the sampler reads a square from its own first pixel
-// to its own last, with no margin to skip: Game.getAltitudeFromUv uses
-// S * square + round((S - 1) * uv).
+// to its own last, with no margin to skip: Game.getAltitudeFromUv maps (S - 1) * uv
+// onto pixel 0 through pixel S - 1.
 // Usage: node tools/make_seamless_map.js [in.png] [out.png]
 import { createCanvas } from 'canvas';
 import fs from 'fs';

@@ -57,9 +57,10 @@ it would drag its far partner, and a sweep reaching the opposite border of a squ
 would flatten that whole border into a single value — visible as a bright line
 where a flat border meets a varying row.
 
-The map keeps its size, so `Game.getAltitudeFromUv` reads a square from its own
-first pixel to its own last, `S * square + round((S - 1) * uv)`, with no margin to
-skip and no bleed into the neighbouring square.
+The map keeps its size, so a square is read from its own first pixel to its own last,
+with no margin to skip and no bleed into the neighbouring square: the pairing above,
+and the seam tool's border work, depend on it. The read itself is
+[altitude_sampling.md](altitude_sampling.md).
 
 Both scripts take `[input] [output]` paths and work for any power-of-two square
 side; `make_seamless_map.js` resizes a non-conforming input to the nearest

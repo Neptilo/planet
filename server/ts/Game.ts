@@ -14,13 +14,8 @@ export const Game = {
     },
 
     getAltitudeFromUv(uSquare: number, vSquare: number, square: number[], planet: Planet) {
-        // the map is a 3x2 grid of squares: each square owns S by S pixels, and a
-        // square is read from its own first pixel to its own last, never
-        // overlapping the next one
-        const S = planet.altitudeMap.width / 3;
-        const xTex = S * square[0] + Math.round((S - 1) * uSquare);
-        const yTex = S * square[1] + Math.round((S - 1) * (1 - vSquare));
-        const altitudePix = planet.altitudeMap.data[planet.altitudeMap.width * yTex + xTex];
+        const altitudePix = sampleAltitudeMap(
+            planet.altitudeMap, square, uSquare, vSquare);
         return planet.minAltitude + (planet.maxAltitude - planet.minAltitude) * altitudePix / 255;
     },
 
@@ -50,6 +45,34 @@ export const Game = {
         const u = uSigns[square[0]][square[1]] * newCoords[uInd] / Math.abs(w);
         return Game.getAltitudeFromUv((u + 1) / 2, (v + 1) / 2, square, planet);
     }
+}
+
+// bilinear read of one pixel of the height map at square UV (u, v): the four
+// pixels around the sample are weighted by their distance to it, so altitude no
+// longer steps at pixel edges
+function sampleAltitudeMap(map: Planet['altitudeMap'], square: number[], u: number, v: number) {
+    // the map is a 3x2 grid of squares: each square owns S by S pixels, and a
+    // square is read from its own first pixel to its own last, never
+    // overlapping the next one
+    const S = map.width / 3;
+    const px = (S - 1) * u;
+    const py = (S - 1) * (1 - v);
+    // keep the sample inside the square: the far pixel is clamped so a sample
+    // near a border never reads the neighbouring cube face
+    const x = Math.min(Math.max(px, 0), S - 1);
+    const y = Math.min(Math.max(py, 0), S - 1);
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const x1 = Math.min(x0 + 1, S - 1);
+    const y1 = Math.min(y0 + 1, S - 1);
+    const fx = x - x0;
+    const fy = y - y0;
+    const xTex = S * square[0];
+    const row0 = map.width * (S * square[1] + y0) + xTex;
+    const row1 = map.width * (S * square[1] + y1) + xTex;
+    const top = map.data[row0 + x0] * (1 - fx) + map.data[row0 + x1] * fx;
+    const bottom = map.data[row1 + x0] * (1 - fx) + map.data[row1 + x1] * fx;
+    return top * (1 - fy) + bottom * fy;
 }
 
 function tick() {

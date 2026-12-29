@@ -57,9 +57,10 @@ const distance = (a, b) =>
 	Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 // Position of texel k along a face side, in map coordinates. A left or right side
-// is a column and a top or bottom side a row. The sampler reads a face at
-// `S * square + round((S - 1) * uv)`, and its v runs 0 at row offset S-1 to 1 at
-// row offset 0, so a top side is the square's first row and a bottom side its last.
+// is a column and a top or bottom side a row. The sampler maps a face UV with
+// `(S - 1) * uv` onto pixel 0 through pixel S - 1, and its v runs 0 at row offset
+// S-1 to 1 at row offset 0, so a top side is the square's first row and a bottom
+// side its last.
 export function sideTexel(square, side, k, S) {
 	if (side === 'L' || side === 'R')
 		return { x: square[0] * S + (side === 'L' ? 0 : S - 1), y: square[1] * S + k };

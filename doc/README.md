@@ -12,12 +12,16 @@
   Palette colour → terrain type, CC0 sources, radius-scaled tiling, two-type blending, variants per type, shader pitfalls.
 - [map_assets.md](map_assets.md) — **World maps (colour and height)**
   Release/debug map files and the `--debug` flag, planet size 300/100 with scaled altitude, seamless 3×2 layout, geometry-derived cube-edge pairing and the seam tool's rules.
-- [altitude_sampling.md](altitude_sampling.md) — **Altitude sampling (one pixel per sample)**
-  Per-pixel read, why mesh and collision step at pixel edges and look blocky, and the clamping a subpixel read needs.
+- [altitude_sampling.md](altitude_sampling.md) — **Altitude sampling (bilinear)**
+  Why the sampler interpolates the four pixels around a sample, the clamping that keeps it inside its square, and why client and server copies must change together.
 - [running.md](running.md) — **Running the app locally**
   HTTP on `PORT` vs WebSocket on `8020`, why `http://…:8020/debug.html` 404s, build before serving, screenshotting the page.
 - [tests.md](tests.md) — **End-to-end tests (Playwright)**
-  How the suite runs and is split, rerun only the relevant specs, headed run for the real GPU, server-owned state and `updateState` filtering, terrain task waiting, stale server pitfall, jump timing, built-JS requirement.
+  How the suite runs and is split, rerun only the relevant specs, headed run for the real GPU, startup pitfalls (`TEST_HTTP_PORT`, stale server, built JS).
+- [tests_probes.md](tests_probes.md) — **Reading game state out of a test**
+  Hold the view with `page.route`, ignore server broadcasts, per-frame jump sampling, terrain waits, temporary `.mjs` probe beside a built module, ANSI in child stdout.
+- [tests_flaky.md](tests_flaky.md) — **Intermittent test failures**
+  A spec that passes alone and fails in a long run: prove it is the budget, raise the poll or narrow the spec, delete what cannot be stable, stash to tell fixture from regression.
 - [game_loop.md](game_loop.md) — **Game loop and state broadcast**
   Frame pacing shared across client and server copies, why idle clients receive no `updateState`, why gravity skips grounded characters.
 - [scene_view.md](scene_view.md) — **Scene data and view**
