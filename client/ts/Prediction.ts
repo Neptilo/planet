@@ -1,18 +1,7 @@
+import { InputCommand, MovementActions, normalizeMovementActions } from '#shared/Input.js';
 import { shortestAngleDelta } from './Interpolation.js';
 
-export type MovementActions = {
-    jump?: boolean;
-    left?: boolean;
-    forward?: boolean;
-    right?: boolean;
-    back?: boolean;
-};
-
-export type InputCommand = {
-    seq: number;
-    dt: number;
-    actions: MovementActions;
-};
+export type { InputCommand, MovementActions };
 
 export type PoseError = {
     theta: number;
@@ -21,7 +10,7 @@ export type PoseError = {
     bearing: number;
 };
 
-const MAX_PENDING_INPUTS = 120;
+const MAX_PENDING_INPUTS = 180;
 const SMOOTHING_TAU_MS = 65;
 const MAX_SMOOTH_ANGLE_RAD = 0.06;
 const MAX_SMOOTH_ALTITUDE = 4;
@@ -34,7 +23,7 @@ export class PredictionBuffer {
         const cmd: InputCommand = {
             seq: this.nextSeq++,
             dt,
-            actions: { ...actions }
+            actions: normalizeMovementActions(actions)
         };
         this.pending.push(cmd);
         if (this.pending.length > MAX_PENDING_INPUTS)
@@ -74,10 +63,25 @@ export class VisualSmoother {
             this.reset();
             return;
         }
-        this.offset.theta += dTheta;
-        this.offset.phi += dPhi;
-        this.offset.altitude += dAlt;
-        this.offset.bearing += dBearing;
+
+        const totalTheta = this.offset.theta + dTheta;
+        const totalPhi = shortestAngleDelta(0, this.offset.phi + dPhi);
+        const totalAlt = this.offset.altitude + dAlt;
+        const totalBearing = shortestAngleDelta(0, this.offset.bearing + dBearing);
+
+        if (
+            Math.abs(totalTheta) > MAX_SMOOTH_ANGLE_RAD ||
+            Math.abs(totalPhi) > MAX_SMOOTH_ANGLE_RAD ||
+            Math.abs(totalAlt) > MAX_SMOOTH_ALTITUDE
+        ) {
+            this.reset();
+            return;
+        }
+
+        this.offset.theta = totalTheta;
+        this.offset.phi = totalPhi;
+        this.offset.altitude = totalAlt;
+        this.offset.bearing = totalBearing;
     }
 
     decay(dtMs: number): void {

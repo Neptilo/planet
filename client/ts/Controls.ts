@@ -1,19 +1,18 @@
 import { view } from './View.js';
 import { Network } from './Network.js';
-import { MovementActions } from './Prediction.js';
-
-const CHARACTER_ACTIONS: (keyof MovementActions)[] = ['jump', 'left', 'forward', 'right', 'back'];
+import {
+    MOVEMENT_ACTIONS,
+    MovementActions,
+    NormalizedMovementActions,
+    hasMovementAction,
+    normalizeMovementActions
+} from '#shared/Input.js';
 
 const CAMERA_ACTIONS = ['zoomOut', 'zoomIn'];
 
-const localActions: MovementActions = {
-    jump: false,
-    left: false,
-    forward: false,
-    right: false,
-    back: false
-};
+const localActions: NormalizedMovementActions = normalizeMovementActions();
 let pendingJump = false;
+let onActionsCleared: (() => void) | null = null;
 
 export const Controls = {
     init() {
@@ -23,23 +22,27 @@ export const Controls = {
         view.canvas!.addEventListener('wheel', handleMouseWheel, false);
     },
 
+    setOnActionsCleared(handler: () => void) {
+        onActionsCleared = handler;
+    },
+
     sampleMovementActions(): MovementActions {
-        const snapshot: MovementActions = {
-            jump: !!(localActions.jump || pendingJump),
-            left: !!localActions.left,
-            forward: !!localActions.forward,
-            right: !!localActions.right,
-            back: !!localActions.back
-        };
+        const snapshot = normalizeMovementActions({
+            ...localActions,
+            jump: localActions.jump || pendingJump
+        });
         pendingJump = false;
         return snapshot;
     }
 }
 
 function clearMovementActions() {
-    for (const action of CHARACTER_ACTIONS)
+    const hadMovement = hasMovementAction(localActions) || pendingJump;
+    for (const action of MOVEMENT_ACTIONS)
         localActions[action] = false;
     pendingJump = false;
+    if (hadMovement)
+        onActionsCleared?.();
 }
     
 function sendActionMessage(action: string, on: boolean | string) {
@@ -83,7 +86,7 @@ function switchAction(event: { key: string; }, on: boolean) {
 
     const action = keyToAction(event.key);
     if (action) {
-        for (const charAction of CHARACTER_ACTIONS) {
+        for (const charAction of MOVEMENT_ACTIONS) {
             if (action == charAction) {
                 localActions[charAction] = on;
                 if (charAction === 'jump' && on)

@@ -5,6 +5,25 @@ import { CharacterData, CharacterActions } from './Scene.js';
 import { RemoteInterpolator } from '../Interpolation.js';
 import { VisualSmoother } from '../Prediction.js';
 
+export type ServerCharacterState = {
+    bearing: number;
+    sphericalPosition: SphericalPosition;
+    altitude: number;
+    groundAltitude: number;
+    velocity: number[];
+    currentActions: CharacterActions;
+    lastProcessedInput?: number;
+};
+
+export function applyServerState(character: Character, state: ServerCharacterState) {
+    character.bearing = state.bearing;
+    character.sphericalPosition = { ...state.sphericalPosition };
+    character.altitude = state.altitude;
+    character.groundAltitude = state.groundAltitude;
+    character.velocity = [...state.velocity];
+    character.currentActions = { ...state.currentActions };
+}
+
 export class Character {
     // characteristics
     speed = .007;
@@ -17,10 +36,10 @@ export class Character {
     };
 
     // state
-    bearing: number;
-    sphericalPosition: SphericalPosition;
-    altitude: number;
-    groundAltitude: number;
+    bearing!: number;
+    sphericalPosition!: SphericalPosition;
+    altitude!: number;
+    groundAltitude!: number;
     velocity = [0, 0];
     currentActions: CharacterActions = {};
     balloonText = '';
@@ -32,10 +51,14 @@ export class Character {
     balloonModel: THREE.Mesh | null = null;
 
     constructor(data: CharacterData) {
-        this.bearing = data.bearing;
-        this.sphericalPosition = data.sphericalPosition;
-        this.altitude = data.altitude;
-        this.groundAltitude = this.altitude;
+        applyServerState(this, {
+            bearing: data.bearing,
+            sphericalPosition: data.sphericalPosition,
+            altitude: data.altitude,
+            groundAltitude: data.groundAltitude ?? data.altitude,
+            velocity: data.velocity ?? [0, 0],
+            currentActions: data.currentActions ?? {}
+        });
     }
 
     attachView() {

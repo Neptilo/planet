@@ -479,9 +479,9 @@ export class UserView implements View {
                 continue;
 
             const offset = character.smoother.offset;
-            const theta = character.sphericalPosition.theta + offset.theta;
+            const theta = Math.max(1e-4, Math.min(Math.PI - 1e-4, character.sphericalPosition.theta + offset.theta));
             const phi = character.sphericalPosition.phi + offset.phi;
-            const altitude = character.altitude + offset.altitude;
+            const altitude = Math.max(character.groundAltitude, character.altitude + offset.altitude);
             const bearing = character.bearing + offset.bearing;
 
             // +.5 for each coordinate because of the way of constructing the planet

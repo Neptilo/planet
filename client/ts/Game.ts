@@ -1,11 +1,19 @@
 import { SphericalPosition } from './Geom.js';
-import { Scene, BlockData, CharacterActions } from './scene/Scene.js';
+import { Scene, BlockData } from './scene/Scene.js';
 import { Planet } from "./scene/Planet.js";
-import { Character } from "./scene/Character.js";
+import { Character, ServerCharacterState, applyServerState } from "./scene/Character.js";
 import { view } from './View.js';
 import { Controls } from './Controls.js';
 import { Network } from './Network.js';
-import { MovementActions, PredictionBuffer } from './Prediction.js';
+import { PredictionBuffer } from './Prediction.js';
+import {
+    MovementActions,
+    hasMovementAction,
+    normalizeMovementActions
+} from '#shared/Input.js';
+
+export type { ServerCharacterState };
+export { applyServerState };
 
 const SLOPE_THRESHOLD = 1;
 // shared by the client render loop and the server loops
@@ -15,20 +23,47 @@ const MAX_FRAME_DT = 100;
 const predictionBuffer = new PredictionBuffer();
 let prevHadInput = false;
 
-export type ServerCharacterState = {
-    bearing: number;
-    sphericalPosition: SphericalPosition;
-    altitude: number;
-    groundAltitude: number;
-    velocity: number[];
-    currentActions: CharacterActions;
-    lastProcessedInput?: number;
-};
+export function reconcileCharacter(
+    player: Character,
+    state: ServerCharacterState,
+    buffer: PredictionBuffer,
+    planet: Planet | null
+) {
+    if (!planet || planet.altitudeMap.width === 0) {
+        applyServerState(player, state);
+        return;
+    }
+
+    const prev = {
+        theta: player.sphericalPosition.theta,
+        phi: player.sphericalPosition.phi,
+        altitude: player.altitude,
+        bearing: player.bearing
+    };
+
+    applyServerState(player, state);
+
+    const pending = buffer.acknowledge(state.lastProcessedInput ?? 0);
+    for (const cmd of pending) {
+        applyMovementActions(player, cmd.actions);
+        stepCharacter(player, cmd.dt, planet);
+    }
+
+    const next = {
+        theta: player.sphericalPosition.theta,
+        phi: player.sphericalPosition.phi,
+        altitude: player.altitude,
+        bearing: player.bearing
+    };
+    player.smoother.addError(prev, next);
+}
 
 export const Game = {
     taskList: [] as { handler: (data: BlockData) => void, data: BlockData }[],
 
     init() {
+        Network.setOnReconcile(Game.reconcilePlayer);
+        Controls.setOnActionsCleared(flushStopInput);
         tick();
     },
 
@@ -77,44 +112,7 @@ export const Game = {
         const player = Scene.player;
         if (!player)
             return;
-        player.currentActions['talk'] = state.currentActions['talk'];
-        if (!Scene.planet || Scene.planet.altitudeMap.width === 0) {
-            player.bearing = state.bearing;
-            player.sphericalPosition = { ...state.sphericalPosition };
-            player.altitude = state.altitude;
-            player.groundAltitude = state.groundAltitude;
-            player.velocity = [...state.velocity];
-            player.currentActions = { ...state.currentActions };
-            return;
-        }
-
-        const prev = {
-            theta: player.sphericalPosition.theta,
-            phi: player.sphericalPosition.phi,
-            altitude: player.altitude,
-            bearing: player.bearing
-        };
-
-        player.bearing = state.bearing;
-        player.sphericalPosition = { ...state.sphericalPosition };
-        player.altitude = state.altitude;
-        player.groundAltitude = state.groundAltitude;
-        player.velocity = [...state.velocity];
-        player.currentActions = { ...state.currentActions };
-
-        const pending = predictionBuffer.acknowledge(state.lastProcessedInput ?? 0);
-        for (const cmd of pending) {
-            applyMovementActions(player, cmd.actions);
-            stepCharacter(player, cmd.dt, Scene.planet);
-        }
-
-        const next = {
-            theta: player.sphericalPosition.theta,
-            phi: player.sphericalPosition.phi,
-            altitude: player.altitude,
-            bearing: player.bearing
-        };
-        player.smoother.addError(prev, next);
+        reconcileCharacter(player, state, predictionBuffer, Scene.planet);
     }
 }
 
@@ -148,17 +146,15 @@ function sampleAltitudeMap(map: Planet['altitudeMap'], square: number[], u: numb
 
 let frameElapsed = 0;
 let previousFrameTime = 0;
-
-function hasAnyMovementAction(actions: MovementActions): boolean {
-    return !!(actions.jump || actions.left || actions.forward || actions.right || actions.back);
-}
+let previousRenderTime = 0;
 
 function applyMovementActions(player: Character, actions: MovementActions) {
-    player.currentActions['jump'] = !!actions.jump;
-    player.currentActions['left'] = !!actions.left;
-    player.currentActions['forward'] = !!actions.forward;
-    player.currentActions['right'] = !!actions.right;
-    player.currentActions['back'] = !!actions.back;
+    const normalized = normalizeMovementActions(actions);
+    player.currentActions['jump'] = normalized.jump;
+    player.currentActions['left'] = normalized.left;
+    player.currentActions['forward'] = normalized.forward;
+    player.currentActions['right'] = normalized.right;
+    player.currentActions['back'] = normalized.back;
 }
 
 function tick() {
@@ -166,6 +162,7 @@ function tick() {
     const timeNow = performance.now();
     if (previousFrameTime === 0) {
         previousFrameTime = timeNow;
+        previousRenderTime = timeNow;
         return;
     }
     const rawElapsed = Math.min(Math.max(timeNow - previousFrameTime, 0), MAX_FRAME_DT);
@@ -175,12 +172,15 @@ function tick() {
     if (frameElapsed < FRAME_DURATION)
         return;
 
+    const renderElapsed = Math.min(Math.max(timeNow - previousRenderTime, 0), MAX_FRAME_DT);
+    previousRenderTime = timeNow;
+
     if (Scene.planet && Scene.player) {
         while (frameElapsed >= FRAME_DURATION) {
             frameElapsed -= FRAME_DURATION;
             stepLocalPlayer(Scene.player, Scene.planet);
         }
-        Scene.player.smoother.decay(rawElapsed);
+        Scene.player.smoother.decay(renderElapsed);
         interpolateRemoteCharacters(timeNow);
         // update the terrain
         // but don't add more work if there's already a lot
@@ -205,9 +205,27 @@ function tick() {
     }
 }
 
+function flushStopInput() {
+    const player = Scene.player;
+    const planet = Scene.planet;
+    if (!player || !planet || planet.altitudeMap.width === 0)
+        return;
+    const neutral = normalizeMovementActions();
+    prevHadInput = false;
+    applyMovementActions(player, neutral);
+    const cmd = predictionBuffer.record(FRAME_DURATION, neutral);
+    stepCharacter(player, cmd.dt, planet);
+    Network.send(JSON.stringify({
+        action: 'input',
+        seq: cmd.seq,
+        dt: cmd.dt,
+        actions: cmd.actions
+    }));
+}
+
 function stepLocalPlayer(player: Character, planet: Planet) {
     const actions = Controls.sampleMovementActions();
-    const hasInput = hasAnyMovementAction(actions);
+    const hasInput = hasMovementAction(actions);
     const isActive =
         hasInput ||
         prevHadInput ||
