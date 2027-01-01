@@ -9,6 +9,9 @@ export type CharacterData = {
     bearing: number;
     sphericalPosition: SphericalPosition;
     altitude: number;
+    groundAltitude?: number;
+    velocity?: number[];
+    currentActions?: CharacterActions;
 };
 
 // movement actions hold a boolean, 'talk' holds the message text (or a boolean when the text box opens/closes)

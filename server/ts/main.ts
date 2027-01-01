@@ -6,4 +6,7 @@ import { Scene } from './scene/Scene.js';
 Scene.init();
 Server.init(); // remove this to use an external HTTP server
 Network.init();
-Game.init();
+Game.init({
+    getInputQueue: (clientId) => Network.getInputQueue(clientId),
+    onTick: () => Network.updateState()
+});

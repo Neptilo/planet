@@ -2,12 +2,13 @@ import Canvas from 'canvas'
 import fs from 'fs'
 import { dirname } from 'path';
 import { DEBUG } from '../Debug.js';
+import { DEFAULT_PLANET_RADIUS, PLANET_GRAVITY } from '#shared/Physics.js';
 
 export type AltitudeMap = { width: number; height: number; data: number[]; };
 
 // planet radius
 const DEBUG_RADIUS = 100;
-const RELEASE_RADIUS = 300;
+const RELEASE_RADIUS = DEFAULT_PLANET_RADIUS;
 // altitude range as a fraction of the planet radius
 const ALTITUDE_RATIO = .025;
 
@@ -16,7 +17,7 @@ export class Planet {
     seaLevel = 0;
     minAltitude = -ALTITUDE_RATIO * this.radius;
     maxAltitude = ALTITUDE_RATIO * this.radius;
-    gravity = .0001;
+    gravity = PLANET_GRAVITY;
     altitudeMap: AltitudeMap = { width: 0, height: 0, data: [] };
 
     constructor() {

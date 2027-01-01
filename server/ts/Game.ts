@@ -1,15 +1,33 @@
 import { Scene } from './scene/Scene.js';
 import { Character, SphericalPosition } from './scene/Character.js';
 import { Planet } from './scene/Planet.js';
+import { InputCommand, normalizeMovementActions } from '#shared/Input.js';
 
 const SLOPE_THRESHOLD = 1;
 // shared by the client render loop and the server loops
 export const FRAME_RATE = 60; // frames per second
 export const FRAME_DURATION = 1000 / FRAME_RATE; // milliseconds
+const parsedTickRate = Number(process.env.SERVER_TICK_RATE);
+const SERVER_TICK_RATE =
+    Number.isFinite(parsedTickRate) && parsedTickRate > 0
+        ? Math.min(240, Math.max(1, parsedTickRate))
+        : FRAME_RATE;
+export const SERVER_TICK_DURATION = 1000 / SERVER_TICK_RATE;
+const MAX_STEP_DT = FRAME_DURATION * 1.5;
 let lastTime = 0;
+const timeBudgets = new Map<string, number>();
+const emptyQueueElapsed = new Map<string, number>();
+
+export type GameHooks = {
+    getInputQueue?: (clientId: string) => InputCommand[] | undefined;
+    onTick?: () => void;
+};
+
+let hooks: GameHooks = {};
 
 export const Game = {
-    init() {
+    init(gameHooks: GameHooks = {}) {
+        hooks = gameHooks;
         tick();
     },
 
@@ -76,12 +94,14 @@ function sampleAltitudeMap(map: Planet['altitudeMap'], square: number[], u: numb
 }
 
 function tick() {
-    setTimeout(tick, FRAME_DURATION);
-    const timeNow = new Date().getTime();
+    setTimeout(tick, SERVER_TICK_DURATION);
+    const timeNow = performance.now();
     if (lastTime != 0 && Scene.planet) {
-        const deltaTime = timeNow - lastTime;
-        moveObjects(deltaTime, Scene.planet);
-        applyGravity(deltaTime, Scene.planet);
+        const maxDeltaTime = Math.max(250, 2 * SERVER_TICK_DURATION);
+        const deltaTime = Math.min(Math.max(timeNow - lastTime, 0), maxDeltaTime);
+        if (deltaTime > 0)
+            stepWorld(deltaTime, Scene.planet, hooks.getInputQueue);
+        hooks.onTick?.();
     }
     lastTime = timeNow;
 }
@@ -96,7 +116,8 @@ function getNewSphericalPostion(sphericalPosition: SphericalPosition, bearing: n
     const th = sphericalPosition.theta;
     const b = bearing;
     const d = distance / sphericalPosition.rho;
-    const newTheta = Math.acos(Math.cos(th) * Math.cos(d) + Math.sin(th) * Math.sin(d) * Math.cos(b));
+    const cosNewTheta = Math.max(-1, Math.min(1, Math.cos(th) * Math.cos(d) + Math.sin(th) * Math.sin(d) * Math.cos(b)));
+    const newTheta = Math.acos(cosNewTheta);
     const newPhi = sphericalPosition.phi + Math.atan2(
         Math.sin(b) * Math.sin(d) * Math.sin(th),
         Math.cos(d) - Math.cos(th) * Math.cos(newTheta));
@@ -116,24 +137,99 @@ function getNewSphericalPostion(sphericalPosition: SphericalPosition, bearing: n
     }
 }
 
-function moveObjects(deltaTime: number, planet: Planet) {
-    const characters = Scene.characters;
-    for (let i in characters) {
-        const character = characters[i];
-        moveObject(character, deltaTime, planet);
-    }
+export function stepCharacter(object: Character, deltaTime: number, planet: Planet) {
+    if (!deltaTime || deltaTime <= 0)
+        return;
+    moveObject(object, deltaTime, planet);
+    if (object.altitude > object.groundAltitude)
+        object.velocity[1] -= deltaTime * planet.gravity;
 }
 
-function applyGravity(deltaTime: number, planet: Planet) {
-    const characters = Scene.characters;
+export function stepWorld(
+    deltaTime: number,
+    planet: Planet,
+    getInputQueue?: (clientId: string) => InputCommand[] | undefined,
+    characters: { [clientId: string]: Character } = Scene.characters,
+    budgets: Map<string, number> = timeBudgets,
+    emptyTimers: Map<string, number> = emptyQueueElapsed
+) {
+    // Allow absorbing TCP jitter bursts up to ~250ms without trapping a permanent queue backlog,
+    // while maxBudget still bounds sustained speed above 1x real time.
+    const idleReserve = Math.max(250, SERVER_TICK_DURATION);
+    const maxBudget = Math.max(300, 2 * SERVER_TICK_DURATION);
+    const emptyGraceMs = Math.max(250, SERVER_TICK_DURATION);
     for (let i in characters) {
         const character = characters[i];
-        if (character.altitude > character.groundAltitude)
-            character.velocity[1] -= deltaTime * planet.gravity;
+        const queue: InputCommand[] | undefined = getInputQueue?.(i);
+        if (queue !== undefined) {
+            let budget = Math.min((budgets.get(i) ?? idleReserve) + deltaTime, maxBudget);
+            let processed = 0;
+            while (queue.length > 0) {
+                const cmd = queue[0];
+                // Skip duplicate/already-processed seq before consuming time budget
+                if (cmd.seq <= character.lastProcessedInput) {
+                    queue.shift();
+                    continue;
+                }
+                const stepDt = Math.max(1, Math.min(cmd.dt || FRAME_DURATION, MAX_STEP_DT));
+                if (budget < stepDt)
+                    break;
+                queue.shift();
+                budget = Math.max(0, budget - stepDt);
+                const talk = character.currentActions['talk'];
+                character.currentActions = normalizeMovementActions(cmd.actions);
+                if (talk !== undefined)
+                    character.currentActions['talk'] = talk;
+                stepCharacter(character, stepDt, planet);
+                character.lastProcessedInput = cmd.seq;
+                processed++;
+            }
+            if (processed > 0 || queue.length > 0) {
+                emptyTimers.set(i, 0);
+            } else {
+                const emptyMs = (emptyTimers.get(i) ?? 0) + deltaTime;
+                emptyTimers.set(i, emptyMs);
+                // If an input-queue client stalls mid-air or mid-stride past the grace window
+                // (e.g. tab backgrounded after jumping), advance neutral physics so it settles naturally.
+                if (
+                    emptyMs > emptyGraceMs &&
+                    (character.altitude > character.groundAltitude + 1e-6 ||
+                        character.velocity[0] !== 0 ||
+                        character.velocity[1] !== 0)
+                ) {
+                    const talk = character.currentActions['talk'];
+                    character.currentActions = normalizeMovementActions();
+                    if (talk !== undefined)
+                        character.currentActions['talk'] = talk;
+                    let remaining = deltaTime;
+                    while (remaining > 0) {
+                        const step = Math.min(remaining, MAX_STEP_DT);
+                        stepCharacter(character, step, planet);
+                        remaining -= step;
+                    }
+                }
+            }
+            if (queue.length === 0)
+                budget = Math.min(budget, idleReserve);
+            budgets.set(i, budget);
+        } else {
+            // Fallback for legacy setAction clients
+            stepCharacter(character, deltaTime, planet);
+        }
+    }
+    for (const id of budgets.keys()) {
+        if (!characters[id])
+            budgets.delete(id);
+    }
+    for (const id of emptyTimers.keys()) {
+        if (!characters[id])
+            emptyTimers.delete(id);
     }
 }
 
 function moveObject(object: Character, deltaTime: number, planet: Planet) {
+    if (!deltaTime || deltaTime <= 0)
+        return;
     // ground contact test
     if (object.altitude <= object.groundAltitude) {
         // touching the ground: apply actions
