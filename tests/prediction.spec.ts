@@ -99,7 +99,7 @@ test('slerpUnitVectors handles antipodal unit vectors without NaN', () => {
 
 test('RemoteInterpolator re-anchors idle gaps so movement resumes smoothly', () => {
   const interp = new RemoteInterpolator();
-  // Idle snapshot at t = 1000ms
+  // Idle snapshot at t = 1000ms (already rendered on screen)
   interp.push({
     serverTime: 1000,
     theta: Math.PI / 2,
@@ -109,6 +109,7 @@ test('RemoteInterpolator re-anchors idle gaps so movement resumes smoothly', () 
     groundAltitude: 0,
     velocity: [0, 0],
   }, 1000);
+  expect(interp.sample(1000)!.phi).toBeCloseTo(1.0, 6);
   // 5 seconds later, remote character begins moving
   interp.push({
     serverTime: 6000,
@@ -124,35 +125,380 @@ test('RemoteInterpolator re-anchors idle gaps so movement resumes smoothly', () 
   expect(pose.phi).toBeLessThan(1.005);
 });
 
-test('RemoteInterpolator adapts delay for low server tick rates and snaps teleports', () => {
-  const interp = new RemoteInterpolator();
-  // Simulate 5 Hz server (200ms intervals)
-  for (let i = 0; i < 6; i++) {
-    const t = i * 200;
-    interp.push({
-      serverTime: t,
-      theta: Math.PI / 2,
-      phi: 1.0 + i * 0.004,
-      bearing: 0.2 * i,
-      altitude: 0,
-      groundAltitude: 0,
-      velocity: [0.007, 0],
-    }, t);
-  }
-  expect(interp.interpolationDelayMs).toBeGreaterThanOrEqual(200);
-
-  // Teleport across the globe should snap immediately without mid-air crossing
+test('RemoteInterpolator never teleports on large server mismatches and converges smoothly', () => {
+  const radius = 300;
+  const maxStepRad = (0.035 / radius) * (1000 / 60) * 1.1;
+  const interp = new RemoteInterpolator(500);
   interp.push({
-    serverTime: 1200,
+    serverTime: 0,
     theta: Math.PI / 2,
-    phi: 2.5,
-    bearing: 0,
+    phi: 1.0,
+    bearing: Math.PI / 2,
     altitude: 0,
     groundAltitude: 0,
     velocity: [0, 0],
-  }, 1200);
-  const snapped = interp.sample(1200)!;
-  expect(snapped.phi).toBeCloseTo(2.5, 5);
+    currentActions: {},
+  }, 0);
+  const startPose = interp.sample(0, undefined, radius)!;
+  expect(startPose.phi).toBeCloseTo(1.0, 6);
+
+  // Inject a massive 1.5 rad mismatch (~450 world units on R=300)
+  interp.push({
+    serverTime: 500,
+    theta: Math.PI / 2,
+    phi: 2.5,
+    bearing: Math.PI / 2,
+    altitude: 0,
+    groundAltitude: 0,
+    velocity: [0, 0],
+    currentActions: {},
+  }, 500);
+
+  let prev = startPose;
+  let maxFrameStep = 0;
+  let arrived = false;
+  for (let t = 500; t <= 16000; t += 1000 / 60) {
+    const pose = interp.sample(t, undefined, radius)!;
+    const step = vecAngularDistance(
+      sphericalToUnitVector(prev.theta, prev.phi),
+      sphericalToUnitVector(pose.theta, pose.phi)
+    );
+    maxFrameStep = Math.max(maxFrameStep, step);
+    expect(Number.isFinite(pose.theta) && Number.isFinite(pose.phi)).toBe(true);
+    prev = pose;
+    if (vecAngularDistance(
+      sphericalToUnitVector(pose.theta, pose.phi),
+      sphericalToUnitVector(Math.PI / 2, 2.5)
+    ) < 1e-4) {
+      arrived = true;
+      break;
+    }
+  }
+  // On arrival frame it stays anchored at previous pose; across the entire glide every step is bounded
+  expect(maxFrameStep).toBeLessThan(maxStepRad);
+  expect(arrived).toBe(true);
+
+  // Antipodal mismatch (PI rad away) must also move smoothly with zero NaN and zero teleport
+  const antiStart = interp.sample(20000 - 1000 / 60, undefined, radius)!;
+  interp.push({
+    serverTime: 20000,
+    theta: Math.PI / 2,
+    phi: 2.5 - Math.PI,
+    bearing: Math.PI / 2,
+    altitude: 0,
+    groundAltitude: 0,
+    velocity: [0, 0],
+    currentActions: {},
+  }, 20000);
+  const firstAnti = interp.sample(20000, undefined, radius)!;
+  expect(vecAngularDistance(
+    sphericalToUnitVector(antiStart.theta, antiStart.phi),
+    sphericalToUnitVector(firstAnti.theta, firstAnti.phi)
+  )).toBeLessThan(1e-4);
+  let prevAnti = firstAnti;
+  let maxAntiStep = 0;
+  for (let t = 20000 + 1000 / 60; t <= 22000; t += 1000 / 60) {
+    const pose = interp.sample(t, undefined, radius)!;
+    expect(Number.isFinite(pose.theta) && Number.isFinite(pose.phi)).toBe(true);
+    const step = vecAngularDistance(
+      sphericalToUnitVector(prevAnti.theta, prevAnti.phi),
+      sphericalToUnitVector(pose.theta, pose.phi)
+    );
+    maxAntiStep = Math.max(maxAntiStep, step);
+    prevAnti = pose;
+  }
+  expect(maxAntiStep).toBeGreaterThan(0);
+  expect(maxAntiStep).toBeLessThan(maxStepRad);
+});
+
+test('RemoteInterpolator predicts continuous forward motion with 0.5s/1.0s broadcasts even with 60Hz tick hint', () => {
+  const radius = 300;
+  const speed = 0.007;
+  const speedRadPerMs = speed / radius;
+  for (const broadcastMs of [500, 1000]) {
+    // Deliberately hint 60 Hz (16.67ms) while broadcasting every 500ms or 1000ms,
+    // matching a 60 Hz server whose updateState broadcast is throttled.
+    const interp = new RemoteInterpolator(1000 / 60);
+    let serverPhi = 1.0;
+    interp.push({
+      serverTime: 0,
+      theta: Math.PI / 2,
+      phi: serverPhi,
+      bearing: Math.PI / 2,
+      altitude: 0,
+      groundAltitude: 0,
+      velocity: [0, 0],
+      currentActions: {},
+    }, 0);
+    interp.sample(0, undefined, radius);
+
+    let nextBroadcast = broadcastMs;
+    let prevPhi = serverPhi;
+    let freezeFrames = 0;
+    let movingFrames = 0;
+    let maxStep = 0;
+    let minStep = Infinity;
+    const steadyStart = broadcastMs + 800;
+    const endTime = steadyStart + 3500;
+
+    let lastSampleT = 0;
+    for (let t = 1000 / 60; t <= endTime; t += 1000 / 60) {
+      lastSampleT = t;
+      serverPhi += speedRadPerMs * (1000 / 60);
+      while (t >= nextBroadcast) {
+        interp.push({
+          serverTime: nextBroadcast,
+          theta: Math.PI / 2,
+          phi: 1.0 + speedRadPerMs * nextBroadcast,
+          bearing: Math.PI / 2,
+          altitude: 0,
+          groundAltitude: 0,
+          velocity: [speed, 0],
+          currentActions: { forward: true },
+        }, nextBroadcast);
+        nextBroadcast += broadcastMs;
+      }
+      const pose = interp.sample(t, undefined, radius)!;
+      if (t >= steadyStart) {
+        const step = pose.phi - prevPhi;
+        if (Math.abs(step) < 1e-7) freezeFrames++;
+        else movingFrames++;
+        maxStep = Math.max(maxStep, step);
+        minStep = Math.min(minStep, step);
+      }
+      prevPhi = pose.phi;
+    }
+
+    const expectedStep = speedRadPerMs * (1000 / 60);
+    expect(freezeFrames, `broadcast=${broadcastMs} freezeFrames`).toBe(0);
+    expect(movingFrames).toBeGreaterThan(180);
+    expect(maxStep / expectedStep, `broadcast=${broadcastMs} maxStepRatio`).toBeLessThan(1.05);
+    expect(minStep / expectedStep, `broadcast=${broadcastMs} minStepRatio`).toBeGreaterThan(0.95);
+
+    // When the remote player stops, observer glides smoothly back to the stopped position without teleporting
+    const stopTime = lastSampleT + 1000 / 60;
+    const stoppedPhi = prevPhi - speedRadPerMs * 250;
+    const beforeStop = prevPhi;
+    interp.push({
+      serverTime: stopTime,
+      theta: Math.PI / 2,
+      phi: stoppedPhi,
+      bearing: Math.PI / 2,
+      altitude: 0,
+      groundAltitude: 0,
+      velocity: [0, 0],
+      currentActions: { forward: false },
+    }, stopTime);
+    let prevStop = beforeStop;
+    let maxStopStep = 0;
+    for (let dt = 0; dt <= 1000; dt += 1000 / 60) {
+      const pose = interp.sample(stopTime + dt, undefined, radius)!;
+      maxStopStep = Math.max(maxStopStep, Math.abs(pose.phi - prevStop));
+      prevStop = pose.phi;
+    }
+    expect(maxStopStep).toBeLessThan((0.035 / radius) * (1000 / 60) * 1.1);
+    expect(Math.abs(prevStop - stoppedPhi)).toBeLessThan(1e-4);
+  }
+});
+
+test('RemoteInterpolator predicts curved forward+turn and avoids double-jump on low broadcasts', () => {
+  const radius = 300;
+  const interp = new RemoteInterpolator(1000);
+  interp.push({
+    serverTime: 0,
+    theta: Math.PI / 2,
+    phi: 1.0,
+    bearing: 0.5,
+    altitude: 0,
+    groundAltitude: 0,
+    velocity: [0, 0],
+    currentActions: {},
+  }, 0);
+  interp.sample(0, undefined, radius);
+
+  // Start holding forward + left; no more updates for 1000ms
+  interp.push({
+    serverTime: 16.67,
+    theta: Math.PI / 2,
+    phi: 1.0,
+    bearing: 0.5,
+    altitude: 0,
+    groundAltitude: 0,
+    velocity: [0.007, 0],
+    currentActions: { forward: true, left: true },
+  }, 16.67);
+
+  let bearing = 0.5;
+  for (let t = 16.67; t <= 1000; t += 1000 / 60) {
+    const pose = interp.sample(t, undefined, radius)!;
+    bearing = pose.bearing;
+  }
+  expect(shortestAngleDelta(0.5, bearing)).toBeLessThan(-1.5);
+
+  // Single jump packet at t=1100, and even if server keeps reporting jump:true on 0.5s/1.0s broadcasts,
+  // edge-triggering must launch strictly once (no phantom periodic bunny-hop).
+  for (const broadcastMs of [500, 1000]) {
+    const jInterp = new RemoteInterpolator(broadcastMs);
+    jInterp.push({
+      serverTime: 0,
+      theta: Math.PI / 2,
+      phi: 1.0,
+      bearing: 0.5,
+      altitude: 0,
+      groundAltitude: 0,
+      velocity: [0, 0],
+      currentActions: { jump: false },
+    }, 0);
+    jInterp.sample(0, undefined, radius);
+
+    let peakAlt = 0;
+    let airTransitions = 0;
+    let wasAirborne = false;
+    let nextPush = 100;
+    for (let t = 100; t <= 2600; t += 1000 / 60) {
+      if (t >= nextPush) {
+        jInterp.push({
+          serverTime: nextPush,
+          theta: Math.PI / 2,
+          phi: 1.0,
+          bearing: 0.5,
+          altitude: 0,
+          groundAltitude: 0,
+          velocity: [0, 0],
+          currentActions: { jump: true },
+        }, nextPush);
+        nextPush += broadcastMs;
+      }
+      const pose = jInterp.sample(t, undefined, radius)!;
+      peakAlt = Math.max(peakAlt, pose.altitude);
+      const airborne = pose.altitude > 1e-4;
+      if (airborne && !wasAirborne)
+        airTransitions++;
+      wasAirborne = airborne;
+    }
+    expect(peakAlt, `jump broadcast=${broadcastMs}`).toBeGreaterThan(1.0);
+    expect(airTransitions, `jump count broadcast=${broadcastMs}`).toBe(1);
+    expect(jInterp.sample(2620, undefined, radius)!.altitude).toBeLessThan(1e-4);
+  }
+});
+
+test('RemoteInterpolator handles malformed, NaN, out-of-order packets and continuous forward + huge mismatch', () => {
+  const radius = 300;
+  const maxStepRad = (0.035 / radius) * (1000 / 60) * 1.05;
+  const interp = new RemoteInterpolator(500);
+  interp.push({
+    serverTime: 0,
+    theta: Math.PI / 2,
+    phi: 1.0,
+    bearing: Math.PI / 2,
+    altitude: 0,
+    groundAltitude: 0,
+    velocity: [0.007, 0],
+    currentActions: { forward: true },
+  }, 0);
+  const startPose = interp.sample(0, undefined, radius)!;
+
+  // Malformed packets (NaN, Infinity, missing velocity, out-of-order) must be safely ignored
+  interp.push({ ...startPose, serverTime: NaN, groundAltitude: 0, velocity: [0, 0] }, 10);
+  interp.push({ ...startPose, serverTime: 100, phi: Infinity, groundAltitude: 0, velocity: [0, 0] }, 100);
+  interp.push({ ...startPose, serverTime: 200, groundAltitude: 0, velocity: undefined as unknown as number[] }, 200);
+  interp.push({ ...startPose, serverTime: 150, phi: 99, groundAltitude: 0, velocity: [0, 0] }, 250); // stale out-of-order
+  const afterBad = interp.sample(250, undefined, -10)!; // invalid negative radius guarded
+  expect(Number.isFinite(afterBad.theta) && Number.isFinite(afterBad.phi)).toBe(true);
+
+  // Continuous forward + massive 1.5 rad mismatch AND antipodal PI mismatch:
+  // world-space step must stay strictly bounded by MAX_CORRECTION_SPEED (35 u/s) and converge cleanly.
+  for (const mismatchRad of [1.5, Math.PI]) {
+    const mInterp = new RemoteInterpolator(500);
+    const speed = 0.007;
+    const speedRadPerMs = speed / radius;
+    mInterp.push({
+      serverTime: 0,
+      theta: Math.PI / 2,
+      phi: 0,
+      bearing: Math.PI / 2,
+      altitude: 0,
+      groundAltitude: 0,
+      velocity: [speed, 0],
+      currentActions: { forward: true },
+    }, 0);
+    let prev = mInterp.sample(0, undefined, radius)!;
+    let nextBroadcast = 500;
+    let maxStep = 0;
+    let converged = false;
+
+    // Inject huge mismatch at t = 100ms while target keeps walking forward at 7 u/s
+    let injectedMismatch = false;
+    for (let t = 1000 / 60; t <= 42000; t += 1000 / 60) {
+      if (!injectedMismatch && t >= 100) {
+        injectedMismatch = true;
+        mInterp.push({
+          serverTime: t,
+          theta: Math.PI / 2,
+          phi: mismatchRad + speedRadPerMs * t,
+          bearing: Math.PI / 2,
+          altitude: 0,
+          groundAltitude: 0,
+          velocity: [speed, 0],
+          currentActions: { forward: true },
+        }, t);
+      }
+      if (t >= nextBroadcast) {
+        mInterp.push({
+          serverTime: nextBroadcast,
+          theta: Math.PI / 2,
+          phi: mismatchRad + speedRadPerMs * nextBroadcast,
+          bearing: Math.PI / 2,
+          altitude: 0,
+          groundAltitude: 0,
+          velocity: [speed, 0],
+          currentActions: { forward: true },
+        }, nextBroadcast);
+        nextBroadcast += 500;
+      }
+      const pose = mInterp.sample(t, undefined, radius)!;
+      expect(Number.isFinite(pose.theta) && Number.isFinite(pose.phi)).toBe(true);
+      const step = vecAngularDistance(
+        sphericalToUnitVector(prev.theta, prev.phi),
+        sphericalToUnitVector(pose.theta, pose.phi)
+      );
+      maxStep = Math.max(maxStep, step);
+      const targetPhi = mismatchRad + speedRadPerMs * t;
+      const err = vecAngularDistance(
+        sphericalToUnitVector(pose.theta, pose.phi),
+        sphericalToUnitVector(Math.PI / 2, targetPhi)
+      );
+      if (t > 1000 && err < 1e-3 && !mInterp.isSmoothing) {
+        converged = true;
+        break;
+      }
+      prev = pose;
+    }
+    expect(maxStep * radius / (1000 / 60), `mismatch=${mismatchRad} maxSpeed`).toBeLessThanOrEqual(35.0 + 1e-4);
+    expect(converged, `mismatch=${mismatchRad}`).toBe(true);
+  }
+});
+
+test('RemoteInterpolator stops stale horizontal prediction after prolonged silence while landing airborne players', () => {
+  const radius = 300;
+  const interp = new RemoteInterpolator(500);
+  interp.push({
+    serverTime: 0,
+    theta: Math.PI / 2,
+    phi: 1.0,
+    bearing: Math.PI / 2,
+    altitude: 0,
+    groundAltitude: 0,
+    velocity: [0.007, 0],
+    currentActions: { forward: true },
+  }, 0);
+  let lastPhi = 1.0;
+  for (let t = 0; t <= 3500; t += 1000 / 60)
+    lastPhi = interp.sample(t, undefined, radius)!.phi;
+  const afterCapPhi = interp.sample(3600, undefined, radius)!.phi;
+  const afterMorePhi = interp.sample(3700, undefined, radius)!.phi;
+  expect(afterMorePhi).toBeCloseTo(afterCapPhi, 7);
+  expect(lastPhi).toBeGreaterThan(1.05);
 });
 
 test('RemoteInterpolator glides continuously without freezes or teleports from 1 Hz to 60 Hz', () => {
@@ -269,16 +615,18 @@ test('RemoteInterpolator glides smoothly during continuous turn-in-place across 
     }
   }
 
-  // Verify bounded extrapolation also advances bearing when a turn-in-place packet is briefly late
+  // Verify dead reckoning also advances bearing continuously when a turn-in-place packet has not yet arrived
   const extrapInterp = new RemoteInterpolator(100);
   extrapInterp.push({ serverTime: 1000, theta: Math.PI / 2, phi: 1, bearing: 0.0, altitude: 0, groundAltitude: 0, velocity: [0, 0] }, 1000);
+  extrapInterp.sample(1000);
   extrapInterp.push({ serverTime: 1100, theta: Math.PI / 2, phi: 1, bearing: 0.2, altitude: 0, groundAltitude: 0, velocity: [0, 0] }, 1100);
-  // Sample past last.serverTime (1100) by 25ms -> renderTime = 1125 -> should extrapolate bearing beyond 0.2
-  const extrapPose = extrapInterp.sample(1125 + extrapInterp.interpolationDelayMs)!;
-  expect(extrapPose.bearing).toBeGreaterThan(0.22);
+  for (let t = 1100; t <= 1200; t += 1000 / 60)
+    extrapInterp.sample(t);
+  const extrapPose = extrapInterp.sample(1225)!;
+  expect(extrapPose.bearing).toBeGreaterThan(0.24);
 });
 
-test('RemoteInterpolator widens delay under 60 Hz arrival jitter to prevent stalls', () => {
+test('RemoteInterpolator glides smoothly under 60 Hz arrival jitter without stalls', () => {
   const intervalMs = 1000 / 60;
   const speedRadPerMs = 0.007 / 300;
   const interp = new RemoteInterpolator(intervalMs);
@@ -320,7 +668,6 @@ test('RemoteInterpolator widens delay under 60 Hz arrival jitter to prevent stal
     if (pose) prevPhi = pose.phi;
   }
 
-  expect(interp.interpolationDelayMs).toBeGreaterThan(80);
   expect(movingFrames).toBeGreaterThan(150);
   expect(freezeFrames).toBe(0);
 });
@@ -539,32 +886,73 @@ test('PredictionBuffer records sequenced commands and drops acknowledged inputs'
   expect(buffer.pendingCount).toBe(2);
 });
 
-test('VisualSmoother accumulates small corrections, decays exponentially, and resets on large jumps', () => {
+test('VisualSmoother never teleports and converges smoothly across small, large, and antipodal errors', () => {
+  const radius = 300;
+  const maxStepRad = (0.035 / radius) * (1000 / 60) * 1.1;
   const smoother = new VisualSmoother();
   smoother.addError(
     { theta: 1.5, phi: 1.0, altitude: 0, bearing: 0.1 },
     { theta: 1.505, phi: 1.005, altitude: 0, bearing: 0.12 }
   );
-  expect(Math.abs(smoother.offset.theta)).toBeCloseTo(0.005, 6);
-  expect(Math.abs(smoother.offset.phi)).toBeCloseTo(0.005, 6);
-  smoother.decay(130);
-  expect(Math.abs(smoother.offset.theta)).toBeLessThan(0.001);
+  expect(smoother.angularOffset).toBeGreaterThan(0.005);
+  expect(smoother.angularOffset).toBeLessThan(0.008);
+  expect(smoother.bearingOffset).toBeCloseTo(-0.02, 6);
+  for (let i = 0; i < 30; i++)
+    smoother.decay(1000 / 60, radius);
+  expect(smoother.angularOffset).toBeLessThan(1e-3);
 
-  // Large correction (teleport) must snap immediately by resetting offset to zero
-  smoother.addError(
-    { theta: 1.5, phi: 1.0, altitude: 0, bearing: 0 },
-    { theta: 1.8, phi: 2.0, altitude: 0, bearing: 0 }
-  );
-  expect(smoother.offset).toEqual({ theta: 0, phi: 0, altitude: 0, bearing: 0 });
+  // Large correction must NOT reset to zero (no teleport); it must glide smoothly at bounded speed
+  smoother.reset();
+  const prev = { theta: Math.PI / 2, phi: 1.0, altitude: 0, bearing: 0 };
+  const next = { theta: Math.PI / 2, phi: 2.5, altitude: 15, bearing: Math.PI };
+  smoother.addError(prev, next);
+  expect(smoother.hasOffset).toBe(true);
+  let lastPose = smoother.apply(next);
+  expect(vecAngularDistance(
+    sphericalToUnitVector(lastPose.theta, lastPose.phi),
+    sphericalToUnitVector(prev.theta, prev.phi)
+  )).toBeLessThan(1e-5);
 
-  // Repeated small corrections whose cumulative sum exceeds the threshold must also reset safely
-  for (let i = 0; i < 3; i++) {
+  let maxStep = 0;
+  let maxAltStep = 0;
+  for (let i = 0; i < 1000; i++) {
+    smoother.decay(1000 / 60, radius);
+    const cur = smoother.apply(next);
+    const step = vecAngularDistance(
+      sphericalToUnitVector(lastPose.theta, lastPose.phi),
+      sphericalToUnitVector(cur.theta, cur.phi)
+    );
+    maxStep = Math.max(maxStep, step);
+    maxAltStep = Math.max(maxAltStep, Math.abs(cur.altitude - lastPose.altitude));
+    lastPose = cur;
+    if (!smoother.hasOffset)
+      break;
+  }
+  expect(maxStep).toBeLessThan(maxStepRad);
+  expect(maxAltStep).toBeLessThan(0.04 * (1000 / 60) * 1.1);
+  expect(smoother.hasOffset).toBe(false);
+
+  // Repeated cumulative corrections keep accumulating smoothly along the sphere (never reset)
+  for (let i = 0; i < 4; i++) {
     smoother.addError(
-      { theta: 1.525, phi: 1.0, altitude: 0, bearing: 0 },
-      { theta: 1.5, phi: 1.0, altitude: 0, bearing: 0 }
+      { theta: 1.5 - i * 0.025, phi: 1.0, altitude: 0, bearing: 0 },
+      { theta: 1.5 - (i + 1) * 0.025, phi: 1.0, altitude: 0, bearing: 0 }
     );
   }
-  expect(smoother.offset).toEqual({ theta: 0, phi: 0, altitude: 0, bearing: 0 });
+  expect(smoother.angularOffset).toBeGreaterThan(0.09);
+
+  // Antipodal correction must not produce NaN or snap
+  smoother.reset();
+  smoother.addError(
+    { theta: Math.PI / 2, phi: 0, altitude: 0, bearing: 0 },
+    { theta: Math.PI / 2, phi: Math.PI, altitude: 0, bearing: 0 }
+  );
+  expect(smoother.angularOffset).toBeCloseTo(Math.PI, 5);
+  smoother.decay(1000 / 60, radius);
+  const antiPose = smoother.apply({ theta: Math.PI / 2, phi: Math.PI, altitude: 0, bearing: 0 });
+  expect(Number.isFinite(antiPose.theta) && Number.isFinite(antiPose.phi)).toBe(true);
+  expect(smoother.angularOffset).toBeLessThan(Math.PI);
+  expect(smoother.angularOffset).toBeGreaterThan(Math.PI - maxStepRad);
 });
 
 // Deterministic replay convergence: server state at seq K plus client's replayed
@@ -705,7 +1093,7 @@ test('reconcileCharacter converges to the real server state after replaying unac
         groundAltitude: char.groundAltitude,
         velocity: [...char.velocity],
         pendingCount: buffer.pendingCount,
-        smootherOffset: { ...char.smoother.offset },
+        angularOffset: char.smoother.angularOffset,
       };
     }
 
@@ -730,14 +1118,14 @@ test('reconcileCharacter converges to the real server state after replaying unac
   expect(clientResult.normal.groundAltitude).toBeCloseTo(serverResult.normalFinal.groundAltitude, 9);
   expect(clientResult.normal.velocity[0]).toBeCloseTo(serverResult.normalFinal.velocity[0], 9);
   expect(clientResult.normal.velocity[1]).toBeCloseTo(serverResult.normalFinal.velocity[1], 9);
-  expect(Math.hypot(clientResult.normal.smootherOffset.theta, clientResult.normal.smootherOffset.phi)).toBeLessThan(1e-9);
+  expect(clientResult.normal.angularOffset).toBeLessThan(1e-9);
 
   // 2. After a server-side correction at seq=24, replaying unacknowledged inputs 25..60
   //    converges identically to the perturbed server state while recording a smooth visual offset
   expect(angularDistance(clientResult.perturbed, serverResult.perturbedFinal.sphericalPosition)).toBeLessThan(1e-9);
   expect(Math.abs(shortestAngleDelta(clientResult.perturbed.bearing, serverResult.perturbedFinal.bearing))).toBeLessThan(1e-9);
   expect(clientResult.perturbed.altitude).toBeCloseTo(serverResult.perturbedFinal.altitude, 9);
-  expect(Math.hypot(clientResult.perturbed.smootherOffset.theta, clientResult.perturbed.smootherOffset.phi)).toBeGreaterThan(1e-4);
+  expect(clientResult.perturbed.angularOffset).toBeGreaterThan(1e-4);
 });
 
 // End-to-end live browser + live server reconciliation under 150ms delayed server updates
@@ -923,6 +1311,240 @@ test('a continuously moving remote player glides smoothly without freeze or tele
   } finally {
     await secondContext.close();
   }
+});
+
+test('a continuously moving remote player glides smoothly without freeze or speedup under 0.5s (2 Hz) broadcasts', async ({ page, browser }) => {
+  // Throttle incoming updateState on the observer page to every 500ms (2 Hz) while keeping
+  // the server simulation at 60 Hz — matching a 0.5s server broadcast interval.
+  await page.addInitScript(() => {
+    const NativeWS = window.WebSocket;
+    window.WebSocket = function (url: string | URL, protocols?: string | string[]) {
+      const ws = new NativeWS(url, protocols);
+      let userHandler: ((ev: MessageEvent) => void) | null = null;
+      let lastDelivered = 0;
+      Object.defineProperty(ws, 'onmessage', {
+        get() { return userHandler; },
+        set(fn: ((ev: MessageEvent) => void) | null) {
+          userHandler = fn;
+          ws.addEventListener('message', (ev: MessageEvent) => {
+            if (!userHandler) return;
+            const text = String(ev.data);
+            if (text.includes('"updateState"')) {
+              const now = performance.now();
+              if (now - lastDelivered < 495)
+                return;
+              lastDelivered = now;
+            }
+            userHandler(ev);
+          });
+        },
+      });
+      return ws;
+    } as unknown as typeof WebSocket;
+    window.WebSocket.prototype = NativeWS.prototype;
+  });
+
+  await openGame(page);
+  const secondContext = await browser.newContext();
+  const second = await secondContext.newPage();
+  try {
+    await openGame(second);
+    await expect.poll(async () => (await readScene(page)).characters).toBe(2);
+
+    await page.evaluate(async () => {
+      const sceneUrl: string = '/js/scene/Scene.js';
+      const networkUrl: string = '/js/Network.js';
+      const viewUrl: string = '/js/View.js';
+      const { Scene } = await import(sceneUrl);
+      const { Network } = await import(networkUrl);
+      const { view } = await import(viewUrl);
+      const frames: { t: number; x: number; y: number; z: number }[] = [];
+      (window as unknown as { __remoteFrames: typeof frames }).__remoteFrames = frames;
+      const origUpdate = view.update.bind(view);
+      view.update = () => {
+        origUpdate();
+        const localId = String(Network.clientId);
+        const other = Object.entries(Scene.objects ?? {}).find(([id]) => id !== localId)?.[1] as
+          | { model: { position: { x: number; y: number; z: number } } | null }
+          | undefined;
+        if (other?.model) {
+          frames.push({
+            t: performance.now(),
+            x: other.model.position.x,
+            y: other.model.position.y,
+            z: other.model.position.z,
+          });
+        }
+      };
+    });
+
+    await second.bringToFront();
+    await second.keyboard.down('ArrowUp');
+    await second.waitForTimeout(3400);
+    await second.keyboard.up('ArrowUp');
+    await page.waitForTimeout(300);
+
+    const frames = await page.evaluate(() =>
+      (window as unknown as { __remoteFrames: { t: number; x: number; y: number; z: number }[] }).__remoteFrames
+    );
+
+    const t0 = frames[0]?.t ?? 0;
+    // Steady-state window spanning multiple 0.5s broadcast cycles
+    const steady = frames.filter(f => f.t - t0 >= 1000 && f.t - t0 <= 3200);
+    expect(steady.length).toBeGreaterThan(80);
+
+    let freezeFrames = 0;
+    let maxStep = 0;
+    let totalDist = 0;
+    for (let i = 1; i < steady.length; i++) {
+      const step = Math.hypot(
+        steady[i].x - steady[i - 1].x,
+        steady[i].y - steady[i - 1].y,
+        steady[i].z - steady[i - 1].z
+      );
+      totalDist += step;
+      if (step < 1e-4) freezeFrames++;
+      maxStep = Math.max(maxStep, step);
+    }
+    const avgStep = totalDist / (steady.length - 1);
+    expect(totalDist).toBeGreaterThan(10);
+    expect(freezeFrames).toBe(0);
+    expect(maxStep / avgStep).toBeLessThan(1.35);
+    expect(pageErrors.get(second) ?? [], 'uncaught second-page errors').toEqual([]);
+  } finally {
+    await secondContext.close();
+  }
+});
+
+test('a large authoritative mismatch moves both remote and local rendered models smoothly without teleporting', async ({ page }) => {
+  await ignoreServerStateUpdates(page);
+  await openGame(page);
+
+  const result = await page.evaluate(async () => {
+    const sceneUrl: string = '/js/scene/Scene.js';
+    const gameUrl: string = '/js/Game.js';
+    const netUrl: string = '/js/Network.js';
+    const viewUrl: string = '/js/View.js';
+    const { Scene } = await import(sceneUrl);
+    const { Game } = await import(gameUrl);
+    const { Network } = await import(netUrl);
+    const { view } = await import(viewUrl);
+
+    const p = Scene.player!;
+    const startTheta = p.sphericalPosition.theta;
+    const startPhi = p.sphericalPosition.phi;
+    const startAlt = p.altitude;
+
+    // Seed a remote character next to local player
+    const remoteId = '999';
+    Scene.createCharacter(remoteId, {
+      sphericalPosition: { theta: startTheta, phi: startPhi + 0.005, rho: 0 },
+      altitude: startAlt,
+      groundAltitude: startAlt,
+      bearing: Math.PI / 2,
+      velocity: [0, 0],
+      currentActions: {},
+    });
+    const remote = Scene.objects[remoteId];
+    const now = performance.now();
+    remote.interpolator.push({
+      serverTime: now,
+      theta: startTheta,
+      phi: startPhi + 0.005,
+      bearing: Math.PI / 2,
+      altitude: startAlt,
+      groundAltitude: startAlt,
+      velocity: [0, 0],
+      currentActions: {},
+    }, now);
+
+    // Wait a couple frames so remote is rendered cleanly at start
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    const frames: { lx: number; ly: number; lz: number; rx: number; ry: number; rz: number }[] = [];
+    const origUpdate = view.update.bind(view);
+    view.update = () => {
+      origUpdate();
+      if (p.model && remote.model) {
+        frames.push({
+          lx: p.model.position.x,
+          ly: p.model.position.y,
+          lz: p.model.position.z,
+          rx: remote.model.position.x,
+          ry: remote.model.position.y,
+          rz: remote.model.position.z,
+        });
+      }
+    };
+
+    // Inject huge 0.12 rad mismatches (~36 world units on R=300, ~12 units on R=100) for both local & remote
+    const mismatchPhi = 0.12;
+    const mismatchAlt = Game.getAltitudeFromSphericalPosition(startTheta, startPhi + mismatchPhi, Scene.planet!);
+    Game.reconcilePlayer({
+      sphericalPosition: { theta: startTheta, phi: startPhi + mismatchPhi, rho: 0 },
+      altitude: mismatchAlt,
+      groundAltitude: mismatchAlt,
+      bearing: p.bearing,
+      velocity: [0, 0],
+      currentActions: {},
+      lastProcessedInput: 0,
+    });
+    const tInject = performance.now() + 100;
+    remote.interpolator.push({
+      serverTime: tInject,
+      theta: startTheta,
+      phi: startPhi + 0.005 + mismatchPhi,
+      bearing: Math.PI / 2,
+      altitude: mismatchAlt,
+      groundAltitude: mismatchAlt,
+      velocity: [0, 0],
+      currentActions: {},
+    }, tInject);
+
+    // Record frames during smooth glide (enough to complete on both R=100 and R=300)
+    await new Promise(r => setTimeout(r, 1500));
+    view.update = origUpdate;
+
+    // Make sure local clientId wasn't confused
+    void Network.clientId;
+
+    let maxLocalStep = 0;
+    let maxRemoteStep = 0;
+    let localDist = 0;
+    let remoteDist = 0;
+    for (let i = 1; i < frames.length; i++) {
+      const ls = Math.hypot(
+        frames[i].lx - frames[i - 1].lx,
+        frames[i].ly - frames[i - 1].ly,
+        frames[i].lz - frames[i - 1].lz
+      );
+      const rs = Math.hypot(
+        frames[i].rx - frames[i - 1].rx,
+        frames[i].ry - frames[i - 1].ry,
+        frames[i].rz - frames[i - 1].rz
+      );
+      maxLocalStep = Math.max(maxLocalStep, ls);
+      maxRemoteStep = Math.max(maxRemoteStep, rs);
+      localDist += ls;
+      remoteDist += rs;
+    }
+    return {
+      frameCount: frames.length,
+      maxLocalStep,
+      maxRemoteStep,
+      localDist,
+      remoteDist,
+      planetRadius: Scene.planet!.radius,
+    };
+  });
+
+  const expectedTotal = result.planetRadius * 0.12;
+  expect(result.frameCount).toBeGreaterThan(40);
+  expect(result.localDist).toBeGreaterThan(expectedTotal * 0.9);
+  expect(result.remoteDist).toBeGreaterThan(expectedTotal * 0.9);
+  // Per-frame glide step must stay far below the mismatch size (zero teleport)
+  expect(result.maxLocalStep).toBeLessThan(expectedTotal * 0.15);
+  expect(result.maxRemoteStep).toBeLessThan(expectedTotal * 0.15);
 });
 
 test('a newly joining player immediately sees an idle existing player chat balloon', async ({ page, browser }) => {

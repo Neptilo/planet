@@ -478,11 +478,22 @@ export class UserView implements View {
             if (!model)
                 continue;
 
-            const offset = character.smoother.offset;
-            const theta = Math.max(1e-4, Math.min(Math.PI - 1e-4, character.sphericalPosition.theta + offset.theta));
-            const phi = character.sphericalPosition.phi + offset.phi;
-            const altitude = Math.max(character.groundAltitude, character.altitude + offset.altitude);
-            const bearing = character.bearing + offset.bearing;
+            const rendered = character.smoother.apply({
+                theta: character.sphericalPosition.theta,
+                phi: character.sphericalPosition.phi,
+                altitude: character.altitude,
+                bearing: character.bearing
+            });
+            const theta = Math.max(1e-4, Math.min(Math.PI - 1e-4, rendered.theta));
+            const phi = rendered.phi;
+            const planet = Scene.planet!;
+            const isGliding = character.smoother.hasOffset || character.interpolator.isSmoothing;
+            const groundFloor =
+                isGliding && planet.altitudeMap.width > 0
+                    ? Game.getAltitudeFromSphericalPosition(theta, phi, planet)
+                    : character.groundAltitude;
+            const altitude = Math.max(groundFloor, rendered.altitude);
+            const bearing = rendered.bearing;
 
             // +.5 for each coordinate because of the way of constructing the planet
             // should be removed afterwards

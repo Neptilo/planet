@@ -41,7 +41,8 @@ function seedRemoteInterpolator(character: Character, serverTime: number, localN
         bearing: character.bearing,
         altitude: character.altitude,
         groundAltitude: character.groundAltitude,
-        velocity: [...character.velocity]
+        velocity: [...character.velocity],
+        currentActions: { ...character.currentActions }
     }, localNow);
 }
 
@@ -113,7 +114,8 @@ function onMessage(evt: { data: string; }) {
                         bearing: state.bearing,
                         altitude: state.altitude,
                         groundAltitude: state.groundAltitude,
-                        velocity: state.velocity
+                        velocity: state.velocity,
+                        currentActions: state.currentActions
                     }, localNow);
                     // Before the view/game loop starts, reflect updates directly on the scene object
                     if (!view.ready)

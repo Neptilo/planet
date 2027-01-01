@@ -5,6 +5,12 @@ import { CharacterData, CharacterActions } from './Scene.js';
 import { RemoteInterpolator } from '../Interpolation.js';
 import { VisualSmoother } from '../Prediction.js';
 
+import {
+    CHARACTER_ANGULAR_SPEED,
+    CHARACTER_JUMP_SPEED,
+    CHARACTER_SPEED
+} from '#shared/Physics.js';
+
 export type ServerCharacterState = {
     bearing: number;
     sphericalPosition: SphericalPosition;
@@ -26,9 +32,9 @@ export function applyServerState(character: Character, state: ServerCharacterSta
 
 export class Character {
     // characteristics
-    speed = .007;
-    angularSpeed = .002;
-    jumpSpeed = .02;
+    speed = CHARACTER_SPEED;
+    angularSpeed = CHARACTER_ANGULAR_SPEED;
+    jumpSpeed = CHARACTER_JUMP_SPEED;
     eyeAltitude = 1;
     size = {
         "width": .4,

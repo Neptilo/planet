@@ -6,6 +6,7 @@ import { view } from './View.js';
 import { Controls } from './Controls.js';
 import { Network } from './Network.js';
 import { PredictionBuffer } from './Prediction.js';
+import { RemoteSimState } from './Interpolation.js';
 import {
     MovementActions,
     hasMovementAction,
@@ -180,12 +181,24 @@ function tick() {
             frameElapsed -= FRAME_DURATION;
             stepLocalPlayer(Scene.player, Scene.planet);
         }
-        Scene.player.smoother.decay(renderElapsed);
-        interpolateRemoteCharacters(timeNow);
+        Scene.player.smoother.decay(renderElapsed, Scene.planet.radius, {
+            theta: Scene.player.sphericalPosition.theta,
+            phi: Scene.player.sphericalPosition.phi,
+            altitude: Scene.player.altitude,
+            bearing: Scene.player.bearing
+        });
+        interpolateRemoteCharacters(timeNow, Scene.planet);
         // update the terrain
         // but don't add more work if there's already a lot
-        if (Game.taskList.length < 64)
-            updateTerrain(Scene.player, Scene.planet);
+        if (Game.taskList.length < 64) {
+            const rendered = Scene.player.smoother.apply({
+                theta: Scene.player.sphericalPosition.theta,
+                phi: Scene.player.sphericalPosition.phi,
+                altitude: Scene.player.altitude,
+                bearing: Scene.player.bearing
+            });
+            updateTerrainAt(rendered.theta, rendered.phi, Scene.planet);
+        }
     } else {
         frameElapsed %= FRAME_DURATION;
     }
@@ -248,16 +261,40 @@ function stepLocalPlayer(player: Character, planet: Planet) {
     }));
 }
 
-function interpolateRemoteCharacters(localNowMs: number) {
+function interpolateRemoteCharacters(localNowMs: number, planet: Planet) {
     const characters = Scene.objects;
     if (!characters)
         return;
     const localId = String(Network.clientId);
+    const hasAltitudeMap = planet.altitudeMap.width > 0;
     for (let i in characters) {
         if (i === localId)
             continue;
         const character = characters[i];
-        const pose = character.interpolator.sample(localNowMs);
+        const savedActions = { ...character.currentActions };
+        const savedVelocity = [...character.velocity];
+        const stepFn = hasAltitudeMap
+            ? (sim: RemoteSimState, dtMs: number) => {
+                character.sphericalPosition.theta = sim.theta;
+                character.sphericalPosition.phi = sim.phi;
+                character.bearing = sim.bearing;
+                character.altitude = sim.altitude;
+                character.groundAltitude = sim.groundAltitude;
+                character.velocity = [sim.velocity[0], sim.velocity[1]];
+                applyMovementActions(character, sim.currentActions);
+                stepCharacter(character, dtMs, planet);
+                sim.theta = character.sphericalPosition.theta;
+                sim.phi = character.sphericalPosition.phi;
+                sim.bearing = character.bearing;
+                sim.altitude = character.altitude;
+                sim.groundAltitude = character.groundAltitude;
+                sim.velocity[0] = character.velocity[0];
+                sim.velocity[1] = character.velocity[1];
+            }
+            : undefined;
+        const pose = character.interpolator.sample(localNowMs, stepFn, planet.radius);
+        character.currentActions = savedActions;
+        character.velocity = savedVelocity;
         if (!pose)
             continue;
         character.sphericalPosition.theta = pose.theta;
@@ -307,10 +344,9 @@ export function stepCharacter(object: Character, deltaTime: number, planet: Plan
         object.velocity[1] -= deltaTime * planet.gravity;
 }
 
-function updateTerrain(player: Character, planet: Planet) {
-    const sphericalPos = player.sphericalPosition;
+function updateTerrainAt(theta: number, phi: number, planet: Planet) {
     const squareUv = Game.getSquareUvFromSphericalPosition(
-        sphericalPos.theta, sphericalPos.phi, planet);
+        theta, phi, planet);
     planet.updateTerrain(squareUv.uv, squareUv.square);
 }
 

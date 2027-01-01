@@ -1,3 +1,9 @@
+import {
+    CHARACTER_ANGULAR_SPEED,
+    CHARACTER_JUMP_SPEED,
+    CHARACTER_SPEED
+} from '#shared/Physics.js';
+
 export type SphericalPosition = { theta: number; phi: number; rho: number; };
 
 export type CharacterData = { sphericalPosition: SphericalPosition; altitude: number; bearing: number; }
@@ -7,9 +13,9 @@ export type CharacterActions = { [action: string]: boolean | string; }
 
 export class Character {
     // characteristics
-    speed = .007;
-    angularSpeed = .002;
-    jumpSpeed = .02;
+    speed = CHARACTER_SPEED;
+    angularSpeed = CHARACTER_ANGULAR_SPEED;
+    jumpSpeed = CHARACTER_JUMP_SPEED;
     eyeAltitude = 1;
     size = {
         "width": .4,
